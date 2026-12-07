@@ -64,6 +64,16 @@ orqa fonda daqiqada bir marta yangilanadi, qolganini push xabarlar qiladi.
 Mahalliy sinov: `wrangler dev --config cloudflare/wrangler.jsonc` → http://localhost:8787
 (`node server.js` ham ishlayveradi, lekin u alohida `km.db` bazasidan foydalanadi).
 
+## Boshqa kompyuterdan (Windows, boshqa Mac)
+- **Ishlatish uchun** hech narsa o'rnatish shart emas: brauzerda https://baraka-km.baraka-dev.workers.dev
+  yoki Telegram bot. Barcha ma'lumot Cloudflare serverida (D1) saqlanadi.
+- **Kodni o'zgartirish uchun:** kod yopiq GitHub omborida — https://github.com/javlonbarakatarmogi-ai/baraka-km.
+  Claude ilovasida "Code" bo'limida shu omborni tanlang (yoki claude.ai/code), yoki Windowsda:
+  `gh repo clone javlonbarakatarmogi-ai/baraka-km` → `npm i -g wrangler` → `wrangler login` → `sh cloudflare/deploy.sh update`.
+- GitHub'ga **yuklanmagan** (faqat shu Mac'da, `Hujjatlar/BARAKA-KM`): `ADMIN_PAROL.txt`, `km.db`,
+  `cloudflare/seed.sql`, `android/pkg/signing.keystore` va `signing-key-info.txt`. Keystore'ning zaxira nusxasini
+  xavfsiz joyda (masalan, parol menejerida) saqlang — usiz APKni yangilab bo'lmaydi.
+
 ## Telegram bot
 Saytdagi hamma narsa Telegram botda ham ishlaydi (kod: `cloudflare/src/bot.js`, qoidalar sayt bilan bir xil):
 - **Kirish:** /start → login → parol (saytdagi bilan bir xil). Parol yozilgan xabar darhol o'chiriladi.
