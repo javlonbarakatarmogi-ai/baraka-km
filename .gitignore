@@ -1,0 +1,10 @@
+# Maxfiy yoki shaxsiy ma'lumotlar — GitHub'ga yuklanmaydi
+ADMIN_PAROL.txt
+km.db*
+cloudflare/seed.sql
+android/pkg/signing.keystore
+android/pkg/signing-key-info.txt
+android/baraka-km-android.zip
+.wrangler/
+node_modules/
+.env*
