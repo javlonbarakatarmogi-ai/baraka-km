@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 216 216" role="img" aria-label="BARAKA Development">
+  <path fill="#022878" d="M23 182V65a40 40 0 0 1 40-40h117z"/>
+  <g fill="#E8B923">
+    <path d="M6 210l34-34v32a2 2 0 0 1-2 2z"/>
+    <path d="M48 210v-30a16 16 0 0 1 5-12l29-29v69a2 2 0 0 1-2 2z"/>
+    <path d="M90 210v-72a16 16 0 0 1 5-12l29-29v111a2 2 0 0 1-2 2z"/>
+    <path d="M132 210V96a16 16 0 0 1 5-12l29-29v153a2 2 0 0 1-2 2z"/>
+    <path d="M174 210V54a16 16 0 0 1 5-12l29-29v195a2 2 0 0 1-2 2z"/>
+  </g>
+</svg>

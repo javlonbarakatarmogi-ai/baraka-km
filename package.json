@@ -1,0 +1,8 @@
+{
+  "name": "km",
+  "version": "1.0.0",
+  "description": "Kategoriya menejerlari va sotuvchi maslahatchilar uchun so'rovlar tizimi",
+  "type": "module",
+  "engines": { "node": ">=22.5" },
+  "scripts": { "start": "node server.js" }
+}

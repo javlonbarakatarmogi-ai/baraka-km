@@ -1,0 +1,20 @@
+{
+  // KM — Cloudflare Workers (bepul reja). Sayt fayllari ../public dan, ma'lumotlar D1 bazasida.
+  "name": "baraka-km",
+  "main": "src/worker.js",
+  "compatibility_date": "2026-12-05",
+  "assets": {
+    "directory": "../public",
+    "not_found_handling": "none"
+  },
+  "d1_databases": [
+    { "binding": "DB", "database_name": "baraka-km" }
+  ],
+  "vars": {
+    "PUSH_CONTACT": "mailto:admin@baraka.uz"
+  },
+  "observability": {
+    "enabled": true,
+    "traces": { "enabled": true }
+  }
+}

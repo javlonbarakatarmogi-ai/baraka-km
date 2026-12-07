@@ -1,0 +1,8 @@
+[{
+      "relation": ["delegate_permission/common.handle_all_urls"],
+      "target": {
+        "namespace": "android_app",
+        "package_name": "uz.baraka.km",
+        "sha256_cert_fingerprints": ["39:23:3C:73:67:DC:B1:0B:84:BB:52:B5:31:82:80:31:91:1A:4A:47:B6:5E:E0:92:D8:0D:0A:26:F2:E3:34:7D"]
+      }
+    }]
