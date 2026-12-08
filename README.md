@@ -94,14 +94,21 @@ Saytdagi hamma narsa Telegram botda ham ishlaydi (kod: `cloudflare/src/bot.js`, 
 - **💬 Muhokama:** kartochkadagi «Menejerga yozish / Sotuvchiga yozish» — matn, rasm, ovozli xabar qarama-qarshi tomonga yetkaziladi.
 - **Admin dashbordi:** 🏆 KM reytingi (o'rtacha javob vaqti bo'yicha, qabul vaqti, 🔁 qaytarilganlar) va 🏢 filiallar kesimi.
 
-### KM guruhi (ixtiyoriy)
-Har so'rov guruhda alohida mavzu (topic) bo'ladi: kartochka, rasm, holat o'zgarishlari, yopilganda mavzu yopiladi.
-Mavzuga menejer yozgan xabar sotuvchiga yetkaziladi, sotuvchining «Menejerga yozish» xabari mavzuga tushadi.
-1. Telegram'da guruh oching, sozlamalardan **Topics** (Mavzular) ni yoqing.
-2. Botni guruhga qo'shing va **admin** qiling («Manage topics» huquqi bilan).
-3. Menejerlarni guruhga qo'shing (ular botga shaxsiy chatda kirgan bo'lishi kerak — tugmalar shu orqali taniladi).
-4. Bosh admin guruhda `/ulash` yozadi. Uzish: `/uzish`.
-Guruh ulanmagan bo'lsa ham hammasi ishlaydi: muhokama menejerning shaxsiy chatiga boradi.
+### KM kanali (ixtiyoriy)
+Har bir yangi so'rov kanalga **tugmali post** bo'lib tushadi: ✋ Qabul qildim · 💰 Narx berish · 📦 Sotib olindi.
+Holat o'zgarsa post yangilanadi (🆕 → 💵 → 🛒 → ✅ / 🙅), tugmalar holatga qarab almashadi.
+Har bir post ostida **izoh (comment)** yoziladi: menejer izohi sotuvchiga botda yetkaziladi, sotuvchining
+«💬 Menejerga yozish» xabari post ostiga izoh bo'lib tushadi. Holat o'zgarishlari ham izohda qayd etiladi.
+Tugmani faqat shu so'rovning mas'ul menejeri bosa oladi (botga kirgan bo'lishi kerak). Narx bot bilan shaxsiy chatda yoziladi.
+
+Ulash:
+1. Telegram'da kanal oching (yopiq bo'lishi mumkin).
+2. Kanal sozlamalari → **Muhokama** (Discussion) → guruh yarating — izohlar shu orqali ishlaydi.
+3. Botni **kanalga** admin qiling (xabar yuborish va tahrirlash huquqi).
+4. Botni **muhokama guruhiga** ham qo'shib admin qiling (izohlarni o'qishi uchun).
+5. Menejerlarni kanalga qo'shing.
+6. Botda bosh admin: **📣 KM kanali** → «Ulash» → kanaldan istalgan postni botga forward qiling.
+Kanal ulanmagan bo'lsa ham hammasi ishlaydi: muhokama menejerning shaxsiy chatiga boradi.
 
 ### Testlar
 `sh cloudflare/test/run.sh` — botni soxta Telegram server va mahalliy baza bilan to'liq sinaydi (haqiqiy Telegram kerak emas).

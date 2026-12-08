@@ -10,10 +10,19 @@ http.createServer((req, res) => {
     const method = req.url.split('/').pop();
     let payload = {};
     try { payload = JSON.parse(b || '{}'); } catch {}
-    fs.appendFileSync(LOG, JSON.stringify({ method, payload }) + '\n');
-    const result = method === 'createForumTopic' ? { message_thread_id: ++mid, name: payload.name }
+    // Test kanali: -100555 (muhokama guruhi -100777), bot id 999
+    const channel = { id: -100555, type: 'channel', title: 'BARAKA KM', linked_chat_id: -100777 };
+    const result = method === 'getMe' ? { id: 999, is_bot: true, username: 'test_bot' }
+      : method === 'getChat' ? ([-100555, '-100555', '@baraka_km'].includes(payload.chat_id) ? channel : null)
+      : method === 'getChatMember' ? { status: 'administrator', can_post_messages: true }
       : method === 'getFile' ? { file_path: 'photos/x.jpg' }
       : { message_id: ++mid, chat: { id: payload.chat_id } };
+    if (method === 'getChat' && !result) {
+      fs.appendFileSync(LOG, JSON.stringify({ method, payload, result: null }) + '\n');
+      res.setHeader('Content-Type', 'application/json');
+      return res.end(JSON.stringify({ ok: false, description: 'Bad Request: chat not found' }));
+    }
+    fs.appendFileSync(LOG, JSON.stringify({ method, payload, result }) + '\n');
     res.setHeader('Content-Type', 'application/json');
     res.end(JSON.stringify({ ok: true, result }));
   });

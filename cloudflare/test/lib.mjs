@@ -28,11 +28,21 @@ export function msg(chatId, text, extra = {}) {
 export function photo(chatId, fileId, caption) {
   return post({ update_id: uid++, message: { message_id: uid * 10, chat: { id: chatId, type: 'private' }, from: from(chatId), date: 0, photo: [{ file_id: fileId + '_s', width: 90 }, { file_id: fileId, width: 800 }], caption } });
 }
+export function forwardFromChannel(chatId, channelId, postId) {
+  return post({ update_id: uid++, message: { message_id: uid * 10, chat: { id: chatId, type: 'private' }, from: from(chatId), date: 0, text: 'post',
+    forward_origin: { type: 'channel', chat: { id: channelId, type: 'channel', title: 'BARAKA KM' }, message_id: postId, date: 0 } } });
+}
+// Kanal posti muhokama guruhiga avtomatik ko'chishi (Telegram o'zi qiladi)
+export function autoForward(groupId, channelId, postId) {
+  return post({ update_id: uid++, message: { message_id: 50000 + postId, chat: { id: groupId, type: 'supergroup' }, from: { id: 777000, is_bot: false, first_name: 'Telegram' },
+    sender_chat: { id: channelId, type: 'channel' }, is_automatic_forward: true, date: 0, text: 'post',
+    forward_origin: { type: 'channel', chat: { id: channelId, type: 'channel' }, message_id: postId, date: 0 } } });
+}
 export function groupMsg(chatId, userId, text, threadId, extra = {}) {
   return post({ update_id: uid++, message: { message_id: uid * 10, chat: { id: chatId, type: 'supergroup', is_forum: true }, from: from(userId), date: 0, text, message_thread_id: threadId, is_topic_message: !!threadId, ...extra } });
 }
 export function cb(chatId, data, messageId = 1, opts = {}) {
-  const chat = opts.group ? { id: chatId, type: 'supergroup' } : { id: chatId, type: 'private' };
+  const chat = opts.channel ? { id: chatId, type: 'channel', title: 'BARAKA KM' } : opts.group ? { id: chatId, type: 'supergroup' } : { id: chatId, type: 'private' };
   return post({ update_id: uid++, callback_query: { id: String(uid), from: from(opts.userId ?? chatId), data, message: { message_id: messageId, chat, message_thread_id: opts.threadId } } });
 }
 
