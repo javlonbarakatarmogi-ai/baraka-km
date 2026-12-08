@@ -240,7 +240,18 @@ async function resyncChannels(c) {
   let moved = 0;
   for (const x of rows) {
     const target = (await channelFor(c.db, x.manager_id))?.chat_id;
-    if (!target || (x.tg_group_msg_id && x.tg_channel_id === target)) continue;
+    if (!target) {
+      // Menejerning kanali yo'q, post esa boshqa menejerning kanalida turibdi — u yerdan olib tashlanadi
+      // (menejer kanali ulanganda o'shanga joylanadi; so'rov menejerning shaxsiy chatiga yaratilganda yuborilgan)
+      const owner = x.tg_channel_id && await one(c.db, 'SELECT user_id FROM km_channels WHERE chat_id = ?', x.tg_channel_id);
+      if (x.tg_group_msg_id && owner?.user_id && owner.user_id !== x.manager_id) {
+        await tg(c, 'deleteMessage', { chat_id: x.tg_channel_id, message_id: x.tg_group_msg_id });
+        await run(c.db, 'UPDATE requests SET tg_group_msg_id = NULL, tg_channel_id = NULL, tg_discussion_id = NULL, tg_thread_id = NULL WHERE id = ?', x.id);
+        moved++;
+      }
+      continue;
+    }
+    if (x.tg_group_msg_id && x.tg_channel_id === target) continue;
     if (x.tg_group_msg_id && x.tg_channel_id) await tg(c, 'deleteMessage', { chat_id: x.tg_channel_id, message_id: x.tg_group_msg_id });
     if (await postRequest(c, await getRequest(c.db, x.id))) moved++;
   }

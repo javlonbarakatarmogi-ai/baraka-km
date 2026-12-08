@@ -64,4 +64,15 @@ check('Giyazov kanali uzildi, 2 so‘rov umumiy kanalga ko‘chdi', has(r, /2 ta
   && toCh(r, -100555).filter((x) => x.method === 'sendMessage').length === 2, r);
 r = await raw({ channel_post: { message_id: 12, chat: ch(-100601, 'Giyazov Xabibjon buyurtmalar'), date: 0, text: 'x' } });
 check('uzilgan kanal avtomatik qayta ulanmaydi', r.length === 0, r);
+
+// Umumiy kanal boshqa menejerga biriktirilsa: kanali yo'q menejerlarning postlari u yerdan olib tashlanadi
+r = await cb(ADMIN, 'chu'); r = await cb(ADMIN, 'chx:-100602'); // Zoxidov kanali uzildi → so'rovi umumiy kanalga
+check('Zoxidov so‘rovi umumiy kanalga ko‘chdi', toCh(r, -100555).some((x) => /iPhone 15/.test(x.payload.text || '')), r);
+await cb(ADMIN, 'chb'); await forwardFromChannel(ADMIN, -100555, 7);
+r = await cb(ADMIN, 'chm:2'); // -100555 endi Giyazovniki
+check('Giyazov kanaliga aylandi: Zoxidov posti olib tashlandi, Giyazov so‘rovlari joyida', has(r, /menejer: <b>Giyazov/)
+  && toCh(r, -100555).filter((x) => x.method === 'deleteMessage').length === 1
+  && !toCh(r, -100555).some((x) => x.method.startsWith('send')), r);
+r = await order(2, 2, 'Redmi 13');
+check('kanali yo‘q menejer so‘rovi boshqa menejer kanaliga tushmaydi', has(r, /yuborildi/) && !toCh(r, -100555).length, r);
 done();
