@@ -180,14 +180,21 @@ const setting = async (db, key) => (await one(db, 'SELECT value FROM settings WH
 
 // Har menejerning o'z kanali (km_channels). Kanal nomida menejer familiyasi bo'lsa — bot uni o'zi biriktiradi.
 const NAME_STOP = new Set(['ogli', 'qizi', 'ugli', 'kizi', 'kanal', 'kanali', 'buyurtma', 'buyurtmalar', 'baraka', 'menejer', 'manager']);
-const nameTokens = (s) => String(s || '').toLowerCase().replace(/[ʻʼ'‘’`]/g, '').replace(/x/g, 'h')
-  .split(/[^a-zа-яё0-9]+/i).filter((t) => t.length >= 4 && !NAME_STOP.has(t));
+// Kirill → lotin (kanal nomi «Носир» yoki «Нилуфар» deb yozilgan bo'lsa ham taniladi)
+const CYR = { а: 'a', б: 'b', в: 'v', г: 'g', д: 'd', е: 'e', ё: 'yo', ж: 'j', з: 'z', и: 'i', й: 'y', к: 'k', л: 'l', м: 'm',
+  н: 'n', о: 'o', п: 'p', р: 'r', с: 's', т: 't', у: 'u', ф: 'f', х: 'h', ц: 'ts', ч: 'ch', ш: 'sh', щ: 'sh', ъ: '', ы: 'i',
+  ь: '', э: 'e', ю: 'yu', я: 'ya', ў: 'o', қ: 'q', ғ: 'g', ҳ: 'h' };
+const nameTokens = (s) => String(s || '').toLowerCase().replace(/[а-яёўқғҳ]/g, (ch) => CYR[ch] ?? ch)
+  .replace(/[ʻʼ'‘’`]/g, '').replace(/x/g, 'h')
+  .split(/[^a-z0-9]+/).filter((t) => t.length >= 4 && !NAME_STOP.has(t));
+// Ism mos: bir xil yoki biri ikkinchisining boshi («habib» ~ «habibjon», «nilufar» ~ «nilufarxon»)
+const tokenMatch = (a, b) => a === b || (Math.min(a.length, b.length) >= 5 && (a.startsWith(b) || b.startsWith(a)));
 async function matchManager(db, title) {
-  const tt = new Set(nameTokens(title));
-  if (!tt.size) return null;
+  const tt = nameTokens(title);
+  if (!tt.length) return null;
   let best = null, bestScore = 0, tie = false;
   for (const u of await all(db, "SELECT id, name FROM users WHERE role = 'cm' AND active = 1")) {
-    const score = nameTokens(u.name).filter((t) => tt.has(t)).length;
+    const score = nameTokens(u.name).filter((t) => tt.some((x) => tokenMatch(x, t))).length;
     if (score > bestScore) { best = u; bestScore = score; tie = false; } else if (score && score === bestScore) tie = true;
   }
   return bestScore && !tie ? best : null;
@@ -445,7 +452,7 @@ async function autoBindChannel(c, chat) {
   const m = await matchManager(db, chat.title || '');
   if (!m) {
     if (row || await setting(db, `km_unmatched:${chat.id}`)) return;
-    await run(db, 'INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO NOTHING', `km_unmatched:${chat.id}`, '1');
+    await run(db, 'INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO NOTHING', `km_unmatched:${chat.id}`, chat.title || '');
     return notifyAdmins(c, `⚠️ «${esc(chat.title)}» kanali nomidan menejer aniqlanmadi. Kanal nomiga menejer familiyasini yozing yoki «📣 KM kanali» → «➕ Kanal qo‘shish» orqali qo‘lda ulang.`);
   }
   const res = await connectChannel(c, chat.id, m.id);
@@ -454,7 +461,10 @@ async function autoBindChannel(c, chat) {
 
 // Cron: umumiy kanal sifatida ulangan kanallar nomidan menejer topilsa — o'sha menejerga biriktiriladi
 async function rematchChannels(c) {
-  for (const row of await all(c.db, 'SELECT chat_id FROM km_channels WHERE disabled = 0 AND user_id IS NULL')) {
+  // Avval nomidan menejer aniqlanmagan kanallar ham qayta tekshiriladi (nomi o'zgargan yoki tanish qoidalari yaxshilangan bo'lsa)
+  const unmatched = await all(c.db, "SELECT substr(key, 14) AS chat_id FROM settings WHERE key LIKE 'km_unmatched:%'");
+  const general = await all(c.db, 'SELECT chat_id FROM km_channels WHERE disabled = 0 AND user_id IS NULL');
+  for (const row of [...general, ...unmatched]) {
     const ch = await tg(c, 'getChat', { chat_id: row.chat_id });
     const m = ch?.ok && await matchManager(c.db, ch.result.title);
     if (!m) continue;

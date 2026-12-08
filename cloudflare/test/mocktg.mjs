@@ -16,6 +16,8 @@ http.createServer((req, res) => {
       '@baraka_km': { id: -100555, type: 'channel', title: 'BARAKA KM', linked_chat_id: -100777 },
       '-100601': { id: -100601, type: 'channel', title: 'Giyazov Xabibjon buyurtmalar', linked_chat_id: -100701 },
       '-100602': { id: -100602, type: 'channel', title: 'Zoxidov KM' },
+      '-100606': { id: -100606, type: 'channel', title: 'Буюртма Шохрух' },
+      '-100607': { id: -100607, type: 'channel', title: 'Habib buyurtmalar' },
     };
     const result = method === 'getMe' ? { id: 999, is_bot: true, username: 'test_bot' }
       : method === 'getChat' ? (CHANNELS[String(payload.chat_id)] || null)

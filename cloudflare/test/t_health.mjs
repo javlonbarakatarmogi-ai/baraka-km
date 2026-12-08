@@ -75,4 +75,18 @@ check('Giyazov kanaliga aylandi: Zoxidov posti olib tashlandi, Giyazov so‘rovl
   && !toCh(r, -100555).some((x) => x.method.startsWith('send')), r);
 r = await order(2, 2, 'Redmi 13');
 check('kanali yo‘q menejer so‘rovi boshqa menejer kanaliga tushmaydi', has(r, /yuborildi/) && !toCh(r, -100555).length, r);
+
+// Kirill yozuvli kanal nomi ham taniladi
+r = await raw({ channel_post: { message_id: 13, chat: ch(-100606, 'Буюртма Шохрух'), date: 0, text: 'salom' } });
+check('kirillcha «Шохрух» → Zoxidov Shoxrux, kutayotgan so‘rovlari joylandi', has(r, /menejer: <b>Zoxidov/)
+  && toCh(r, -100606).some((x) => /iPhone 15/.test(x.payload.text || '')) && toCh(r, -100606).some((x) => /Redmi 13/.test(x.payload.text || '')), r);
+
+// Avval tanilmagan kanal cron'da qayta tekshiriladi (nomi o'zgargan: endi «Habib buyurtmalar» → Giyazov Xabibjon)
+r = await raw({ channel_post: { message_id: 1, chat: ch(-100607, 'Yangi kanal'), date: 0, text: 'salom' } });
+check('tanilmadi — ogohlantirish', r.some((x) => x.payload.chat_id === ADMIN && /aniqlanmadi/.test(x.payload.text || '')), r);
+drain();
+await fetch('http://127.0.0.1:8787/__scheduled?cron=*/10+*+*+*+*');
+await new Promise((res) => setTimeout(res, 800));
+r = drain();
+check('cron: qayta tekshirildi va Giyazovga ulandi (prefiks: Habib ~ Xabibjon)', r.some((x) => x.payload.chat_id === ADMIN && /Habib buyurtmalar/.test(x.payload.text || '') && /menejer: <b>Giyazov/.test(x.payload.text || '')), r);
 done();
