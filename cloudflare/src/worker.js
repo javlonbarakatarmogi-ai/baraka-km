@@ -4,7 +4,7 @@
 //
 // MUHIM: vaqt ma'lumotlari (qachon yuborildi, necha daqiqada javob berildi) faqat adminga beriladi.
 
-import { handleTelegram, telegramNotify, telegramGroupSync, setupTelegram, telegramStatus } from './bot.js';
+import { handleTelegram, telegramNotify, telegramGroupSync, setupTelegram, telegramStatus, telegramHealth } from './bot.js';
 
 const NOW = "datetime('now','+5 hours')";
 const SESSION_DAYS = 30;
@@ -559,6 +559,10 @@ const json = (data, status = 200) => new Response(JSON.stringify(data), {
 });
 
 export default {
+  // Cron: Telegram bot holatini tekshirish (wrangler.jsonc → triggers)
+  async scheduled(event, env, ctx) {
+    ctx.waitUntil(telegramHealth({ db: env.DB, env, ctx }));
+  },
   // Sayt fayllari (public/) shu yerga kelmaydi — ularni Cloudflare to'g'ridan-to'g'ri beradi.
   async fetch(request, env, ctx) {
     const url = new URL(request.url);

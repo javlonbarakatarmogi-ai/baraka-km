@@ -13,6 +13,8 @@
   "vars": {
     "PUSH_CONTACT": "mailto:admin@baraka.uz"
   },
+  // Har 10 daqiqada Telegram bot holati logga yoziladi (bot.js → telegramHealth)
+  "triggers": { "crons": ["*/10 * * * *"] },
   "observability": {
     "enabled": true,
     "traces": { "enabled": true }

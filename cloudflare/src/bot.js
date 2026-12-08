@@ -885,6 +885,15 @@ export async function setupTelegram(c, origin) {
   return { bot: me.result.username, webhook: hook?.ok === true, description: hook?.description };
 }
 
+// Har 10 daqiqada (cron): Telegram webhook holatini logga yozish — bot xabar olmay qolsa, sababi loglarda ko'rinadi
+export async function telegramHealth(c) {
+  if (!c.env.TG_BOT_TOKEN) return;
+  const info = await tg(c, 'getWebhookInfo', {});
+  const r = info?.result || {};
+  console.log(JSON.stringify({ msg: 'telegram health', ok: !!info?.ok, url: r.url || '', pending: r.pending_update_count,
+    last_error: r.last_error_message || null, last_error_date: r.last_error_date || null, allowed_updates: r.allowed_updates || null }));
+}
+
 // Admin: webhook holati (oxirgi xato, kutib turgan update'lar) — nosozlikni topish uchun
 export async function telegramStatus(c) {
   const info = await tg(c, 'getWebhookInfo', {});
