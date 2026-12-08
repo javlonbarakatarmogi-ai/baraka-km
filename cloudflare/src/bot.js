@@ -468,7 +468,7 @@ async function onMenu(c, chatId, user, t) {
   }
   if (t === '➕ Yangi so‘rov' && user.role === 'seller') {
     await setState(db, chatId, 'new_cat');
-    return send(c, chatId, 'Kategoriyani topish uchun bir so‘z yozing.\nMasalan: <i>televizor</i>, <i>smartfon</i>, <i>g‘isht</i>, <i>matras</i>');
+    return sendParents(c, chatId);
   }
   const list = LISTS[user.role]?.[t];
   if (list) {
@@ -547,6 +547,43 @@ async function doReopen(c, chatId, user, id, note) {
   }
 }
 const norm = (s) => String(s).toLowerCase().replace(/[ʻʼ'‘’`]/g, '').replace(/\s+/g, ' ').trim();
+
+// ---------- Kategoriya tanlash: ota kategoriyalar tugmalari → bola kategoriyalar + menejer ismi va telefoni ----------
+const OTHER = 'Boshqa';
+async function parentGroups(db) {
+  return all(db, `SELECT COALESCE(NULLIF(TRIM(c.parent), ''), '${OTHER}') AS parent, MIN(c.id) AS key, COUNT(*) AS n
+                  FROM categories c JOIN users u ON u.id = c.manager_id
+                  GROUP BY 1 ORDER BY (parent = '${OTHER}'), parent COLLATE NOCASE`);
+}
+function grid(buttons, perRow = 2) {
+  const rows = [];
+  for (let i = 0; i < buttons.length; i += perRow) rows.push(buttons.slice(i, i + perRow));
+  return rows;
+}
+async function sendParents(c, chatId, messageId) {
+  const groups = await parentGroups(c.db);
+  if (!groups.length) return send(c, chatId, 'Hali kategoriyalar kiritilmagan. Adminga murojaat qiling.');
+  const html = '🗂 <b>Kategoriyani tanlang</b>\n<i>Yoki qidirish uchun bir so‘z yozing (masalan: televizor).</i>';
+  const kb = inline(grid(groups.map((g) => btn(g.parent, `pa:${g.key}`))));
+  return messageId ? edit(c, chatId, messageId, html, kb) : send(c, chatId, html, kb);
+}
+const phoneLine = (name, phone) => `👤 ${esc(name)}${phone ? ` · 📞 ${esc(phone)}` : ''}`;
+async function sendChildren(c, chatId, messageId, key) {
+  const db = c.db;
+  const first = await one(db, 'SELECT parent FROM categories WHERE id = ?', Number(key));
+  if (!first) return answerless(c, chatId, messageId);
+  const parent = (first.parent || '').trim();
+  const sel = `SELECT c.id, c.name, u.name AS manager_name, u.phone AS manager_phone
+      FROM categories c JOIN users u ON u.id = c.manager_id WHERE `;
+  const kids = parent
+    ? await all(db, `${sel} TRIM(c.parent) = ? ORDER BY c.name COLLATE NOCASE`, parent)
+    : await all(db, `${sel} (c.parent IS NULL OR TRIM(c.parent) = '') ORDER BY c.name COLLATE NOCASE`);
+  const managers = [...new Map(kids.map((k) => [k.manager_name, k.manager_phone])).entries()];
+  const lines = [`🗂 <b>${esc(parent || OTHER)}</b>`, '', `Kategoriya menejeri:`, ...managers.map(([n, p]) => phoneLine(n, p)), '', 'Bola kategoriyani tanlang:'];
+  const kb = inline([...grid(kids.map((k) => btn(k.name, `nc:${k.id}`))), [btn('⬅️ Orqaga', 'pb')]]);
+  return edit(c, chatId, messageId, lines.join('\n'), kb);
+}
+const answerless = (c, chatId, messageId) => edit(c, chatId, messageId, 'Kategoriya topilmadi. Qaytadan «➕ Yangi so‘rov» ni bosing.');
 
 async function askCategory(c, chatId, q, prefix) {
   const cats = await all(c.db, 'SELECT c.id, c.name, u.name AS manager_name FROM categories c JOIN users u ON u.id = c.manager_id ORDER BY c.name');
@@ -683,12 +720,24 @@ async function onCallback(c, q) {
       // --- sotuvchi: yangi so'rov ---
       case 'nc': {
         if (user.role !== 'seller') throw new HttpError(403, 'Faqat sotuvchi uchun');
-        const cat = await one(db, 'SELECT c.id, c.name, u.name AS manager_name FROM categories c JOIN users u ON u.id = c.manager_id WHERE c.id = ?', Number(arg));
+        const cat = await one(db, 'SELECT c.id, c.name, c.parent, u.name AS manager_name, u.phone AS manager_phone FROM categories c JOIN users u ON u.id = c.manager_id WHERE c.id = ?', Number(arg));
         if (!cat) throw new HttpError(404, 'Kategoriya topilmadi');
-        await setState(db, chatId, 'new_model', { categoryId: cat.id, catName: cat.name, managerName: cat.manager_name });
+        const catName = cat.parent ? `${cat.parent.trim()} › ${cat.name}` : cat.name;
+        await setState(db, chatId, 'new_model', { categoryId: cat.id, catName, managerName: cat.manager_name });
         await answer();
-        await edit(c, chatId, messageId, `Kategoriya: <b>${esc(cat.name)}</b>\nMas’ul menejer: ${esc(cat.manager_name)}`);
-        return send(c, chatId, 'Endi <b>model nomini</b> yozing (masalan: Samsung 55" QLED).');
+        await edit(c, chatId, messageId, [`🗂 Kategoriya: <b>${esc(catName)}</b>`, '', 'Kategoriya menejeri:', phoneLine(cat.manager_name, cat.manager_phone)].join('\n'));
+        return send(c, chatId, ['✍️ Endi <b>mahsulotni</b> yozing: brend + model + asosiy xususiyati.', '',
+          'Namuna:', '<code>Samsung 55" QLED QE55Q80C</code>', '<code>iPhone 15 Pro 256GB qora</code>'].join('\n'));
+      }
+      case 'pa': {
+        if (user.role !== 'seller') throw new HttpError(403, 'Faqat sotuvchi uchun');
+        await answer();
+        return sendChildren(c, chatId, messageId, arg);
+      }
+      case 'pb': {
+        if (user.role !== 'seller') throw new HttpError(403, 'Faqat sotuvchi uchun');
+        await answer();
+        return sendParents(c, chatId, messageId);
       }
       case 'nd': {
         const st = await getState(db, chatId);

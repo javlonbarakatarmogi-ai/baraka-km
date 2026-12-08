@@ -10,4 +10,6 @@ const users = [
 ];
 const out = users.map((u) => `INSERT INTO users (id,name,role,branch,login,pass_hash) VALUES (${u[0]},${q(u[1])},${q(u[2])},${q(u[3])},${q(u[4])},${q(h('parol123'))});`);
 out.push(`INSERT INTO categories (id,name,hint,manager_id) VALUES (1,'Televizorlar','Samsung 55" QLED',2),(2,'Smartfonlar','iPhone 15 128GB',3),(3,'Muzlatgichlar',NULL,2);`);
+out.push(`UPDATE categories SET parent = 'Maishiy texnika' WHERE id IN (1, 3);`); // 2 — ota kategoriyasiz («Boshqa»)
+out.push(`UPDATE users SET phone = '+998 90 293 21 11' WHERE id = 2;`);
 console.log(out.join('\n'));
