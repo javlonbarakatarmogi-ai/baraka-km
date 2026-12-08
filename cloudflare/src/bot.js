@@ -264,7 +264,11 @@ export async function handleTelegram(c) {
     kind: update.message ? 'message' : update.callback_query ? 'callback' : Object.keys(update).join(','),
     text: (update.message?.text || update.callback_query?.data || '').slice(0, 40) });
   try {
-    if (update.message) await onMessage(c, update.message);
+    if (update.channel_post) await autoBindChannel(c, update.channel_post.chat);
+    else if (update.my_chat_member) {
+      const m = update.my_chat_member;
+      if (m.chat?.type === 'channel' && m.new_chat_member?.status === 'administrator') await autoBindChannel(c, m.chat);
+    } else if (update.message) await onMessage(c, update.message);
     else if (update.callback_query) await onCallback(c, update.callback_query);
   } catch (err) {
     // Telegramga doim 200 qaytaramiz, aks holda u xabarni qayta-qayta yuboradi
@@ -324,20 +328,15 @@ async function sendChannelInfo(c, chatId) {
     inline([[btn('🔄 Qayta ulash', 'chb'), btn('✖️ Uzish', 'chu')]]));
 }
 
-async function bindChannel(c, chatId, msg) {
-  const origin = msg.forward_origin;
-  let target = origin?.type === 'channel' ? origin.chat.id : (msg.forward_from_chat?.type === 'channel' ? msg.forward_from_chat.id : null);
-  const t = (msg.text || '').trim();
-  if (!target && /^(@[A-Za-z0-9_]{4,}|-100\d{5,})$/.test(t)) target = t;
-  if (!target) return send(c, chatId, 'Kanaldan istalgan postni shu yerga forward qiling (yoki kanal @username ini yozing).', inline([[btn('↩️ Bekor qilish', 'x')]]));
+// Kanalni ulash (umumiy qism): tekshiradi, saqlaydi, hali kanalga tushmagan ochiq so'rovlarni joylaydi
+async function connectChannel(c, target) {
   const ch = await tg(c, 'getChat', { chat_id: target });
-  if (!ch?.ok || ch.result.type !== 'channel') return send(c, chatId, '❌ Kanal topilmadi. Bot kanalga admin qilinganini tekshiring va qayta forward qiling.');
+  if (!ch?.ok || ch.result.type !== 'channel') return { error: '❌ Kanal topilmadi. Bot kanalga admin qilinganini tekshiring va qayta forward qiling.' };
   const me = await tg(c, 'getMe', {});
   const member = me?.ok && await tg(c, 'getChatMember', { chat_id: ch.result.id, user_id: me.result.id });
   if (!member?.ok || !['administrator', 'creator'].includes(member.result.status) || member.result.can_post_messages === false) {
-    return send(c, chatId, '❌ Bot kanalda admin emas yoki unga post yozish huquqi berilmagan. Kanal sozlamalari → Administratorlar → botni qo‘shing.');
+    return { error: '❌ Bot kanalda admin emas yoki unga post yozish huquqi berilmagan. Kanal sozlamalari → Administratorlar → botni qo‘shing.' };
   }
-  await clearState(c.db, chatId);
   const linked = ch.result.linked_chat_id;
   const prev = await channelId(c.db);
   // Boshqa kanalga o'tilsa — eski postlar bog'lanishi uziladi, ochiq so'rovlar yangi kanalga qayta joylanadi
@@ -347,14 +346,37 @@ async function bindChannel(c, chatId, msg) {
     linked
       ? c.db.prepare(`INSERT INTO settings (key, value) VALUES ('km_discussion', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value`).bind(String(linked))
       : c.db.prepare("DELETE FROM settings WHERE key = 'km_discussion'"),
+    c.db.prepare("DELETE FROM settings WHERE key = 'km_channel_off'"),
   ]);
-  // Hali kanalga tushmagan ochiq so'rovlar (eskidan birinchi) kanalga joylanadi
   const open = await all(c.db, `SELECT id FROM requests WHERE status IN ('new','priced','buy') AND tg_group_msg_id IS NULL ORDER BY id LIMIT 20`);
   for (const { id } of open) await telegramGroupSync(c, await getRequest(c.db, id), 'created');
-  return send(c, chatId, `✅ <b>${esc(ch.result.title)}</b> kanali ulandi. Yangi so‘rovlar endi kanalga tushadi.\n` +
+  const html = `✅ <b>${esc(ch.result.title)}</b> kanali ulandi. Yangi so‘rovlar endi kanalga tushadi.\n` +
     (open.length ? `📤 Ochiq ${open.length} ta so‘rov kanalga joylandi.\n` : '') +
     (linked ? '💬 Izohlar ulangan. Bot muhokama guruhida ham admin bo‘lishi kerak — aks holda izohlarni o‘qiy olmaydi.'
-      : '⚠️ Kanalga muhokama guruhi ulanmagan: post ostida izoh yozib bo‘lmaydi. Kanal sozlamalari → Discussion → guruh ulang, keyin «📣 KM kanali» → «Qayta ulash».'));
+      : '⚠️ Kanalga muhokama guruhi ulanmagan: post ostida izoh yozib bo‘lmaydi. Kanal sozlamalari → Discussion → guruh ulang, keyin «📣 KM kanali» → «Qayta ulash».');
+  return { ok: true, html };
+}
+
+async function bindChannel(c, chatId, msg) {
+  const origin = msg.forward_origin;
+  let target = origin?.type === 'channel' ? origin.chat.id : (msg.forward_from_chat?.type === 'channel' ? msg.forward_from_chat.id : null);
+  const t = (msg.text || '').trim();
+  if (!target && /^(@[A-Za-z0-9_]{4,}|-100\d{5,})$/.test(t)) target = t;
+  if (!target) return send(c, chatId, 'Kanaldan istalgan postni shu yerga forward qiling (yoki kanal @username ini yozing).', inline([[btn('↩️ Bekor qilish', 'x')]]));
+  const res = await connectChannel(c, target);
+  if (res.error) return send(c, chatId, res.error);
+  await clearState(c.db, chatId);
+  return send(c, chatId, res.html);
+}
+
+// Avtomatik ulash: bot admin bo'lgan kanalga post yozilsa yoki bot kanalga admin qilinsa — hali kanal ulanmagan bo'lsa,
+// shu kanal KM kanali sifatida ulanadi va adminlarga xabar boriladi. Admin «Uzish» ni bosgan bo'lsa, avtomatik ulanmaydi.
+async function autoBindChannel(c, chat) {
+  if (!chat || chat.type !== 'channel') return;
+  if (await channelId(c.db) || await setting(c.db, 'km_channel_off')) return;
+  const res = await connectChannel(c, chat.id);
+  const admins = await all(c.db, "SELECT l.chat_id FROM tg_links l JOIN users u ON u.id = l.user_id WHERE u.role = 'admin' AND u.active = 1");
+  for (const a of admins) await send(c, a.chat_id, res.error ? `⚠️ Kanalni avtomatik ulab bo‘lmadi.\n${res.error}` : `🤖 Avtomatik: ${res.html}`);
 }
 
 async function onMessage(c, msg) {
@@ -944,6 +966,7 @@ async function onCallback(c, q) {
       case 'chu':
         if (user.role !== 'admin') throw new HttpError(403, 'Faqat admin uchun');
         await run(db, "DELETE FROM settings WHERE key IN ('km_channel', 'km_discussion')");
+        await run(db, "INSERT INTO settings (key, value) VALUES ('km_channel_off', '1') ON CONFLICT(key) DO UPDATE SET value = '1'");
         await answer('Uzildi');
         return edit(c, chatId, messageId, 'KM kanali uzildi. So‘rovlar endi faqat menejerlarning shaxsiy chatiga boradi.');
       case 'x':
@@ -959,6 +982,7 @@ async function onCallback(c, q) {
 }
 
 // ---------- Botni ulash (admin API dan) ----------
+const ALLOWED_UPDATES = ['message', 'callback_query', 'channel_post', 'my_chat_member'];
 export async function setupTelegram(c, origin) {
   if (!c.env.TG_BOT_TOKEN) throw new HttpError(400, 'TG_BOT_TOKEN o‘rnatilmagan (wrangler secret put TG_BOT_TOKEN)');
   if (!c.env.TG_WEBHOOK_SECRET) throw new HttpError(400, 'TG_WEBHOOK_SECRET o‘rnatilmagan');
@@ -966,7 +990,7 @@ export async function setupTelegram(c, origin) {
   if (!me?.ok) throw new HttpError(400, `Bot tokeni noto‘g‘ri: ${me?.description || 'javob yo‘q'}`);
   const hook = await tg(c, 'setWebhook', {
     url: `${origin}/telegram/webhook`, secret_token: c.env.TG_WEBHOOK_SECRET,
-    allowed_updates: ['message', 'callback_query'], drop_pending_updates: true,
+    allowed_updates: ALLOWED_UPDATES, drop_pending_updates: true,
   });
   await tg(c, 'setMyCommands', { commands: [
     { command: 'start', description: 'Kirish / asosiy menyu' },
@@ -986,9 +1010,11 @@ export async function telegramHealth(c) {
   const me = await tg(c, 'getMe', {});
   const r = info?.result || {};
   let fixed = null;
-  if (info?.ok && r.url !== want) {
+  // Manzil boshqa bo'lsa yoki kerakli update turlari (kanal posti) yoqilmagan bo'lsa — qayta o'rnatiladi
+  const missing = ALLOWED_UPDATES.some((u) => !(r.allowed_updates || ['message', 'callback_query']).includes(u));
+  if (info?.ok && (r.url !== want || missing)) {
     const hook = await tg(c, 'setWebhook', { url: want, secret_token: c.env.TG_WEBHOOK_SECRET,
-      allowed_updates: ['message', 'callback_query'] });
+      allowed_updates: ALLOWED_UPDATES });
     fixed = { from: r.url || '', ok: hook?.ok === true, description: hook?.description || null };
   }
   const health = { at: new Date().toISOString(), bot: me?.result ? `@${me.result.username} (${me.result.id})` : null, ok: !!info?.ok, error: info?.ok ? null : (info?.description || 'javob yo‘q'),

@@ -20,6 +20,7 @@ async function post(update) {
   return drain();
 }
 
+export const raw = (update) => post({ update_id: uid++, ...update });
 const from = (id) => ({ id, is_bot: false, first_name: `u${id}` });
 
 export function msg(chatId, text, extra = {}) {
