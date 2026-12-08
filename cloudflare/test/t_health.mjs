@@ -1,5 +1,5 @@
 // Cron: webhook o'chib qolgan bo'lsa, qayta o'rnatiladi va natija settings.tg_health ga yoziladi
-import { drain, check, done, msg, cb, login, forwardFromChannel, has, raw } from './lib.mjs';
+import { drain, check, done, msg, cb, login, forwardFromChannel, has, raw, buttons } from './lib.mjs';
 drain();
 const res = await fetch('http://127.0.0.1:8787/__scheduled?cron=*/10+*+*+*+*');
 check('scheduled 200', res.status === 200);
@@ -10,29 +10,58 @@ check('webhook qayta o‘rnatildi', set && set.payload.url === 'https://example.
 check('kutayotgan xabarlar o‘chirilmadi', set && !set.payload.drop_pending_updates);
 check('kanal postlari ham olinadi', set && set.payload.allowed_updates.includes('channel_post') && set.payload.allowed_updates.includes('my_chat_member'), set);
 
-// Kanal ulanganda: hali kanalga tushmagan ochiq so'rovlar ham joylanadi
-await login(4004, 'vali'); await login(1001, 'admin');
-await msg(4004, '➕ Yangi so‘rov'); await cb(4004, 'pa:1'); await cb(4004, 'nc:1');
-await msg(4004, 'LG 43 smart'); await cb(4004, 'nd:skip'); await cb(4004, 'np:skip');
-let r = await cb(4004, 'nc_ok');
-check('so‘rov kanal ulanmasdan yuborildi', has(r, /yuborildi/) && !r.some((x) => String(x.payload.chat_id) === "-100555"), r);
-const chan = { id: -100555, type: 'channel', title: 'BARAKA KM' };
-r = await raw({ channel_post: { message_id: 9, chat: chan, date: 0, text: 'salom' } });
-check('kanalga post yozilishi bilan kanal avtomatik ulandi va ochiq so‘rov joylandi',
-  r.some((x) => String(x.payload.chat_id) === "-100555" && /LG 43 smart/.test(x.payload.text || ''))
-  && r.some((x) => x.payload.chat_id === 1001 && /Avtomatik/.test(x.payload.text || '') && /Ochiq 1 ta so‘rov/.test(x.payload.text || '')), r);
-r = await raw({ channel_post: { message_id: 10, chat: chan, date: 0, text: 'yana' } });
-check('ulangan kanalga keyingi postlar hech narsa qilmaydi', r.length === 0, r);
-await msg(1001, '📣 KM kanali'); await cb(1001, 'chb');
-r = await forwardFromChannel(1001, -100555, 7);
-check('qo‘lda qayta ulanganda takror joylanmaydi', has(r, /kanali ulandi/) && !r.some((x) => String(x.payload.chat_id) === "-100555" && /LG 43 smart/.test(x.payload.text || '')), r);
-await cb(1001, 'chu');
-r = await raw({ channel_post: { message_id: 11, chat: chan, date: 0, text: 'x' } });
-check('admin uzgan bo‘lsa avtomatik qayta ulanmaydi', r.length === 0, r);
-await msg(4004, '➕ Yangi so‘rov'); await cb(4004, 'pa:1'); await cb(4004, 'nc:1');
-await msg(4004, 'Artel 32'); await cb(4004, 'nd:skip'); await cb(4004, 'np:skip');
-r = await cb(4004, 'nc_ok');
-check('uzilgan kanalga so‘rov tushmaydi', !r.some((x) => String(x.payload.chat_id) === "-100555"), r);
-r = await raw({ my_chat_member: { chat: chan, from: { id: 1 }, date: 0, old_chat_member: { status: 'left' }, new_chat_member: { status: 'administrator', user: { id: 999 } } } });
-check('uzilgandan keyin bot admin qilinsa ham avtomatik ulanmaydi', r.length === 0, r);
+// Har menejerning o'z kanali: kanal nomidagi familiya bo'yicha avtomatik biriktiriladi
+const ADMIN = 1001, S = 4004, CM = 2002;
+await login(S, 'vali'); await login(ADMIN, 'admin'); await login(CM, 'giyazov');
+const toCh = (r, id) => r.filter((x) => String(x.payload.chat_id) === String(id) && /^(send|edit|copy|delete)/.test(x.method));
+async function order(cat, parentKey, model) {
+  await msg(S, '➕ Yangi so‘rov'); await cb(S, `pa:${parentKey}`); await cb(S, `nc:${cat}`);
+  await msg(S, model); await cb(S, 'nd:skip'); await cb(S, 'np:skip');
+  return cb(S, 'nc_ok');
+}
+let r = await order(1, 1, 'LG 43 smart'); // Televizorlar → Giyazov
+check('kanal yo‘q — so‘rov yuborildi, kanalga emas', has(r, /yuborildi/) && !r.some((x) => String(x.payload.chat_id).startsWith('-100')), r);
+
+const ch = (id, title) => ({ id, type: 'channel', title });
+r = await raw({ channel_post: { message_id: 9, chat: ch(-100555, 'BARAKA KM'), date: 0, text: 'salom' } });
+check('nomida menejer yo‘q kanal — ulanmaydi, adminga ogohlantirish', !toCh(r, -100555).length
+  && r.some((x) => x.payload.chat_id === ADMIN && /menejer aniqlanmadi/.test(x.payload.text || '')), r);
+r = await raw({ channel_post: { message_id: 10, chat: ch(-100555, 'BARAKA KM'), date: 0, text: 'yana' } });
+check('ogohlantirish bir marta', r.length === 0, r);
+
+r = await raw({ channel_post: { message_id: 11, chat: ch(-100601, 'Giyazov Xabibjon buyurtmalar'), date: 0, text: 'salom' } });
+check('Giyazov kanali avtomatik ulandi, uning ochiq so‘rovi kanalga tushdi',
+  toCh(r, -100601).some((x) => /LG 43 smart/.test(x.payload.text || ''))
+  && r.some((x) => x.payload.chat_id === ADMIN && /Avtomatik/.test(x.payload.text || '') && /Giyazov Xabibjon/.test(x.payload.text || '')), r);
+const postId = toCh(r, -100601).find((x) => /LG 43 smart/.test(x.payload.text || '')).result.message_id;
+
+r = await order(2, 2, 'iPhone 15'); // Smartfonlar → Zoxidov (kanali yo'q)
+check('kanali yo‘q menejer so‘rovi Giyazov kanaliga tushmaydi', has(r, /yuborildi/) && !toCh(r, -100601).length, r);
+r = await raw({ my_chat_member: { chat: ch(-100602, 'Zoxidov KM'), from: { id: 1 }, date: 0,
+  old_chat_member: { status: 'left' }, new_chat_member: { status: 'administrator', user: { id: 999 } } } });
+check('bot Zoxidov kanaliga admin qilinishi bilan ulandi, kutayotgan so‘rov joylandi',
+  toCh(r, -100602).some((x) => /iPhone 15/.test(x.payload.text || '')) && !toCh(r, -100601).length, r);
+
+r = await order(3, 1, 'Artel muzlatgich'); // Muzlatgichlar → Giyazov
+check('yangi so‘rov o‘z menejeri kanaliga', toCh(r, -100601).some((x) => /Artel muzlatgich/.test(x.payload.text || '')) && !toCh(r, -100602).length, r);
+
+r = await cb(-100601, 'a:1', postId, { channel: true, userId: CM });
+check('menejer o‘z kanalidagi tugmani bosa oladi', r.some((x) => /^edit/.test(x.method) && String(x.payload.chat_id) === '-100601'), r);
+
+r = await msg(ADMIN, '📣 KM kanali');
+check('admin: menejerlar va kanallari ro‘yxati', has(r, /✅ Giyazov Xabibjon/) && has(r, /Zoxidov KM/) && has(r, /izohlar ulanmagan/), r);
+
+// Umumiy kanal qo'lda (forward → menejer tanlash), keyin Giyazov kanalini uzish → uning so'rovlari umumiy kanalga ko'chadi
+await cb(ADMIN, 'chb');
+r = await forwardFromChannel(ADMIN, -100555, 7);
+r = await cb(ADMIN, 'chm:0');
+check('umumiy kanal ulandi, boshqa kanallardagi so‘rovlar ko‘chmadi', has(r, /umumiy kanal/) && !toCh(r, -100555).length, r);
+r = await cb(ADMIN, 'chu');
+check('uzish ro‘yxati', buttons(r).includes('chx:-100601') && buttons(r).includes('chx:-100602'), r);
+r = await cb(ADMIN, 'chx:-100601');
+check('Giyazov kanali uzildi, 2 so‘rov umumiy kanalga ko‘chdi', has(r, /2 ta ochiq so‘rov umumiy kanalga/)
+  && r.filter((x) => x.method === 'deleteMessage' && String(x.payload.chat_id) === '-100601').length === 2
+  && toCh(r, -100555).filter((x) => x.method === 'sendMessage').length === 2, r);
+r = await raw({ channel_post: { message_id: 12, chat: ch(-100601, 'Giyazov Xabibjon buyurtmalar'), date: 0, text: 'x' } });
+check('uzilgan kanal avtomatik qayta ulanmaydi', r.length === 0, r);
 done();

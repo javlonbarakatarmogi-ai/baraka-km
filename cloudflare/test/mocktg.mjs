@@ -11,9 +11,14 @@ http.createServer((req, res) => {
     let payload = {};
     try { payload = JSON.parse(b || '{}'); } catch {}
     // Test kanali: -100555 (muhokama guruhi -100777), bot id 999
-    const channel = { id: -100555, type: 'channel', title: 'BARAKA KM', linked_chat_id: -100777 };
+    const CHANNELS = {
+      '-100555': { id: -100555, type: 'channel', title: 'BARAKA KM', linked_chat_id: -100777 },
+      '@baraka_km': { id: -100555, type: 'channel', title: 'BARAKA KM', linked_chat_id: -100777 },
+      '-100601': { id: -100601, type: 'channel', title: 'Giyazov Xabibjon buyurtmalar', linked_chat_id: -100701 },
+      '-100602': { id: -100602, type: 'channel', title: 'Zoxidov KM' },
+    };
     const result = method === 'getMe' ? { id: 999, is_bot: true, username: 'test_bot' }
-      : method === 'getChat' ? ([-100555, '-100555', '@baraka_km'].includes(payload.chat_id) ? channel : null)
+      : method === 'getChat' ? (CHANNELS[String(payload.chat_id)] || null)
       : method === 'getChatMember' ? { status: 'administrator', can_post_messages: true }
       : method === 'getWebhookInfo' ? { url: '', pending_update_count: 3, last_error_message: 'Webhook was deleted' }
       : method === 'getFile' ? { file_path: 'photos/x.jpg' }

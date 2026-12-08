@@ -177,8 +177,27 @@ export async function telegramNotify(c, userId, r, action, title) {
 // post ostidagi izohlar shu guruhda o'sha ko'chirilgan xabarga javob sifatida keladi.
 //   requests.tg_group_msg_id — kanaldagi post, requests.tg_thread_id — muhokama guruhidagi nusxasi (izohlar ildizi)
 const setting = async (db, key) => (await one(db, 'SELECT value FROM settings WHERE key = ?', key))?.value;
-const channelId = (db) => setting(db, 'km_channel');
-const discussionId = (db) => setting(db, 'km_discussion');
+
+// Har menejerning o'z kanali (km_channels). Kanal nomida menejer familiyasi bo'lsa — bot uni o'zi biriktiradi.
+const NAME_STOP = new Set(['ogli', 'qizi', 'ugli', 'kizi', 'kanal', 'kanali', 'buyurtma', 'buyurtmalar', 'baraka', 'menejer', 'manager']);
+const nameTokens = (s) => String(s || '').toLowerCase().replace(/[ʻʼ'‘’`]/g, '').replace(/x/g, 'h')
+  .split(/[^a-zа-яё0-9]+/i).filter((t) => t.length >= 4 && !NAME_STOP.has(t));
+async function matchManager(db, title) {
+  const tt = new Set(nameTokens(title));
+  if (!tt.size) return null;
+  let best = null, bestScore = 0, tie = false;
+  for (const u of await all(db, "SELECT id, name FROM users WHERE role = 'cm' AND active = 1")) {
+    const score = nameTokens(u.name).filter((t) => tt.has(t)).length;
+    if (score > bestScore) { best = u; bestScore = score; tie = false; } else if (score && score === bestScore) tie = true;
+  }
+  return bestScore && !tie ? best : null;
+}
+// So'rov qaysi kanalga tushadi: menejerning o'z kanali, bo'lmasa — umumiy kanal
+async function channelFor(db, managerId) {
+  return await one(db, 'SELECT * FROM km_channels WHERE disabled = 0 AND user_id = ?', managerId)
+    || await one(db, 'SELECT * FROM km_channels WHERE disabled = 0 AND user_id IS NULL ORDER BY updated_at DESC LIMIT 1');
+}
+const isKmChannel = async (db, chatId) => !!(await one(db, 'SELECT 1 FROM km_channels WHERE chat_id = ?', String(chatId)));
 const CHANNEL_VIEW = { role: 'cm', id: -1 }; // kanaldagi kartochka: vaqtlarsiz, sotuvchi ko'rsatiladi
 const STATUS_LINE = {
   accepted: (r) => `✋ ${esc(r.manager_name)} qabul qildi`,
@@ -196,24 +215,46 @@ function channelPost(r) {
 
 // Izoh (comment) yozish: muhokama guruhida kanal postining nusxasiga javob
 async function comment(c, r, html, extra = {}) {
-  const did = await discussionId(c.db);
-  if (!did || !r.tg_thread_id) return null;
-  return send(c, did, html, { reply_to_message_id: r.tg_thread_id, ...extra });
+  if (!r.tg_discussion_id || !r.tg_thread_id) return null;
+  return send(c, r.tg_discussion_id, html, { reply_to_message_id: r.tg_thread_id, ...extra });
+}
+
+// So'rovni menejer kanaliga post qilish (rasm bo'lsa — rasm bilan: bitta post = bitta izohlar zanjiri)
+async function postRequest(c, r) {
+  const ch = await channelFor(c.db, r.manager_id);
+  if (!ch) return false;
+  const kb = inline(groupButtons(r));
+  const sent = r.photo_file_id
+    ? await sendPhoto(c, ch.chat_id, r.photo_file_id, channelPost(r), kb)
+    : await send(c, ch.chat_id, channelPost(r), kb);
+  if (!sent?.ok) return false;
+  await run(c.db, 'UPDATE requests SET tg_group_msg_id = ?, tg_channel_id = ?, tg_discussion_id = ?, tg_thread_id = NULL WHERE id = ?',
+    sent.result.message_id, ch.chat_id, ch.discussion_id || null, r.id);
+  return true;
+}
+
+// Ochiq so'rovlarni to'g'ri kanalga keltirish: menejerning kanali o'zgargan bo'lsa eski post o'chiriladi va yangisiga joylanadi
+async function resyncChannels(c) {
+  const rows = await all(c.db, `SELECT id, manager_id, tg_channel_id, tg_group_msg_id FROM requests
+                                WHERE status IN ('new','priced','buy') ORDER BY id LIMIT 15`);
+  let moved = 0;
+  for (const x of rows) {
+    const target = (await channelFor(c.db, x.manager_id))?.chat_id;
+    if (!target || (x.tg_group_msg_id && x.tg_channel_id === target)) continue;
+    if (x.tg_group_msg_id && x.tg_channel_id) await tg(c, 'deleteMessage', { chat_id: x.tg_channel_id, message_id: x.tg_group_msg_id });
+    if (await postRequest(c, await getRequest(c.db, x.id))) moved++;
+  }
+  return moved;
 }
 
 export async function telegramGroupSync(c, r, action) {
   if (!c.env.TG_BOT_TOKEN) return;
-  const cid = await channelId(c.db);
-  if (!cid) return;
-  const kb = inline(groupButtons(r));
-  if (action === 'created' || !r.tg_group_msg_id) {
-    // Rasm bo'lsa — post rasm bilan (bitta post = bitta izohlar zanjiri)
-    const sent = r.photo_file_id
-      ? await sendPhoto(c, cid, r.photo_file_id, channelPost(r), kb)
-      : await send(c, cid, channelPost(r), kb);
-    if (sent?.ok) await run(c.db, 'UPDATE requests SET tg_group_msg_id = ? WHERE id = ?', sent.result.message_id, r.id);
+  if (action === 'created' || !r.tg_group_msg_id || !r.tg_channel_id) {
+    await postRequest(c, r);
     return;
   }
+  const cid = r.tg_channel_id;
+  const kb = inline(groupButtons(r));
   if (r.photo_file_id) {
     await tg(c, 'editMessageCaption', { chat_id: cid, message_id: r.tg_group_msg_id, caption: channelPost(r).slice(0, 1000), parse_mode: 'HTML', ...kb });
   } else {
@@ -229,9 +270,8 @@ async function relay(c, r, fromUser, msg) {
   const header = `💬 <b>№${r.id} · ${esc(r.model)}</b>\n${who}:`;
   const targets = [];
   if (fromUser.role === 'seller') {
-    const did = await discussionId(c.db);
-    // Kanal izohlariga (menejerlar o'sha yerda ko'radi); kanal ulanmagan bo'lsa — menejerning shaxsiy chatiga
-    if (did && r.tg_thread_id) targets.push({ chat: did, extra: { reply_to_message_id: r.tg_thread_id } });
+    // Kanal izohlariga (menejer o'sha yerda ko'radi); izohlar ulanmagan bo'lsa — menejerning shaxsiy chatiga
+    if (r.tg_discussion_id && r.tg_thread_id) targets.push({ chat: r.tg_discussion_id, extra: { reply_to_message_id: r.tg_thread_id } });
     else for (const l of await all(c.db, 'SELECT chat_id FROM tg_links WHERE user_id = ?', r.manager_id)) targets.push({ chat: l.chat_id, extra: {}, reply: true });
   } else {
     for (const l of await all(c.db, 'SELECT chat_id FROM tg_links WHERE user_id = ?', r.seller_id)) targets.push({ chat: l.chat_id, extra: {}, reply: true });
@@ -287,11 +327,11 @@ async function showMenu(c, chatId, user, intro) {
 //  2) post ostidagi izoh (menejer yoki admin yozgan) → shu so'rovning sotuvchisiga yetkaziladi
 async function onGroupMessage(c, msg) {
   const db = c.db;
-  const did = await discussionId(db);
-  if (!did || String(msg.chat.id) !== did) return;
+  const did = String(msg.chat.id);
+  if (!(await one(db, 'SELECT 1 FROM km_channels WHERE discussion_id = ?', did))) return;
   const origin = msg.forward_origin;
-  if (msg.is_automatic_forward && origin?.type === 'channel' && String(origin.chat?.id) === await channelId(db)) {
-    await run(db, 'UPDATE requests SET tg_thread_id = ? WHERE tg_group_msg_id = ?', msg.message_id, origin.message_id);
+  if (msg.is_automatic_forward && origin?.type === 'channel') {
+    await run(db, 'UPDATE requests SET tg_thread_id = ? WHERE tg_group_msg_id = ? AND tg_channel_id = ?', msg.message_id, origin.message_id, String(origin.chat?.id));
     return;
   }
   if (!msg.from || msg.from.is_bot) return;
@@ -299,62 +339,72 @@ async function onGroupMessage(c, msg) {
   if (!user || user.role === 'seller' || (msg.text || '').startsWith('/')) return;
   const root = msg.message_thread_id || msg.reply_to_message?.message_id;
   if (!root) return;
-  const r = await one(db, 'SELECT id FROM requests WHERE tg_thread_id = ?', root);
+  const r = await one(db, 'SELECT id FROM requests WHERE tg_thread_id = ? AND tg_discussion_id = ?', root, did);
   if (!r) return;
   const req = await getRequest(db, r.id);
   if (!OPEN.includes(req.status)) return;
   await relay(c, req, user, msg);
 }
 
-// ---------- Admin: KM kanalini ulash ----------
+// ---------- Admin: KM kanallari ----------
 async function sendChannelInfo(c, chatId) {
-  const cid = await channelId(c.db);
-  if (!cid) {
-    return send(c, chatId, ['📣 <b>KM kanali ulanmagan</b>', '',
-      'Har bir yangi so‘rov kanalga tugmalari bilan post bo‘lib tushadi, post ostida izoh (muhokama) yoziladi.', '',
-      '<b>Tayyorlash:</b>',
-      '1. Telegram’da kanal oching (yopiq kanal bo‘lishi mumkin).',
-      '2. Kanal sozlamalari → <b>Muhokama</b> (Discussion) → guruh yarating yoki ulang — izohlar shu orqali ishlaydi.',
-      '3. Botni <b>kanalga</b> admin qiling (xabar yuborish va tahrirlash huquqi bilan).',
-      '4. Botni <b>muhokama guruhiga</b> ham qo‘shib, admin qiling (izohlarni o‘qishi uchun).',
-      '5. Menejerlarni kanalga va muhokama guruhiga qo‘shing.', '',
-      'Keyin «Ulash» ni bosing va kanaldan istalgan postni shu yerga <b>forward</b> qiling.'].join('\n'),
-      inline([[btn('🔗 Ulash', 'chb')]]));
+  const db = c.db;
+  const cms = await all(db, `SELECT u.id, u.name, k.title, k.discussion_id FROM users u
+                             LEFT JOIN km_channels k ON k.user_id = u.id AND k.disabled = 0
+                             WHERE u.role = 'cm' AND u.active = 1 ORDER BY u.name`);
+  const general = await one(db, 'SELECT * FROM km_channels WHERE disabled = 0 AND user_id IS NULL ORDER BY updated_at DESC LIMIT 1');
+  const lines = ['📣 <b>KM kanallari</b> — har menejerning so‘rovlari o‘z kanaliga tushadi', ''];
+  for (const m of cms) {
+    lines.push(m.title ? `✅ ${esc(m.name)}\n     «${esc(m.title)}» · ${m.discussion_id ? '💬 izohlar bor' : '⚠️ izohlar ulanmagan'}`
+      : `❌ ${esc(m.name)} — kanal yo‘q${general ? ' (umumiy kanalga tushadi)' : ' (shaxsiy chatiga boradi)'}`);
   }
-  const did = await discussionId(c.db);
-  const ch = await tg(c, 'getChat', { chat_id: cid });
-  return send(c, chatId, [`📣 <b>KM kanali:</b> ${esc(ch?.result?.title || cid)}`,
-    did ? '💬 Izohlar (muhokama guruhi): ulangan' : '⚠️ Muhokama guruhi ulanmagan — post ostida izoh yozib bo‘lmaydi. Kanal sozlamalarida Discussion ni yoqing va qayta ulang.'].join('\n'),
-    inline([[btn('🔄 Qayta ulash', 'chb'), btn('✖️ Uzish', 'chu')]]));
+  if (general) lines.push('', `🌐 Umumiy kanal: «${esc(general.title || general.chat_id)}» — o‘z kanali yo‘q menejerlar uchun`);
+  lines.push('', '<b>Kanal qo‘shish:</b> kanal nomida menejer familiyasi bo‘lsin (masalan «Zohidov buyurtmalar»). Botni kanalga admin qiling'
+    + ' va kanalga bitta post yozing — bot o‘zi ulaydi. Izohlar uchun kanalga muhokama guruhi ulang va botni u yerga ham admin qiling.');
+  return send(c, chatId, lines.join('\n'), inline([[btn('➕ Kanal qo‘shish', 'chb'), btn('✖️ Kanalni uzish', 'chu')]]));
 }
 
-// Kanalni ulash (umumiy qism): tekshiradi, saqlaydi, hali kanalga tushmagan ochiq so'rovlarni joylaydi
-async function connectChannel(c, target) {
+// Kanalni ulash: tekshiradi, menejerni aniqlaydi (forced: raqam — menejer, null — umumiy, undefined — kanal nomidan),
+// saqlaydi va ochiq so'rovlarni to'g'ri kanalga keltiradi
+async function connectChannel(c, target, forced) {
+  const db = c.db;
   const ch = await tg(c, 'getChat', { chat_id: target });
   if (!ch?.ok || ch.result.type !== 'channel') return { error: '❌ Kanal topilmadi. Bot kanalga admin qilinganini tekshiring va qayta forward qiling.' };
   const me = await tg(c, 'getMe', {});
   const member = me?.ok && await tg(c, 'getChatMember', { chat_id: ch.result.id, user_id: me.result.id });
   if (!member?.ok || !['administrator', 'creator'].includes(member.result.status) || member.result.can_post_messages === false) {
-    return { error: '❌ Bot kanalda admin emas yoki unga post yozish huquqi berilmagan. Kanal sozlamalari → Administratorlar → botni qo‘shing.' };
+    return { error: `❌ Bot «${esc(ch.result.title)}» kanalida admin emas yoki unga post yozish huquqi berilmagan. Kanal sozlamalari → Administratorlar → botni qo‘shing.` };
   }
-  const linked = ch.result.linked_chat_id;
-  const prev = await channelId(c.db);
-  // Boshqa kanalga o'tilsa — eski postlar bog'lanishi uziladi, ochiq so'rovlar yangi kanalga qayta joylanadi
-  if (prev !== String(ch.result.id)) await run(c.db, 'UPDATE requests SET tg_group_msg_id = NULL, tg_thread_id = NULL');
-  await c.db.batch([
-    c.db.prepare(`INSERT INTO settings (key, value) VALUES ('km_channel', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value`).bind(String(ch.result.id)),
-    linked
-      ? c.db.prepare(`INSERT INTO settings (key, value) VALUES ('km_discussion', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value`).bind(String(linked))
-      : c.db.prepare("DELETE FROM settings WHERE key = 'km_discussion'"),
-    c.db.prepare("DELETE FROM settings WHERE key = 'km_channel_off'"),
-  ]);
-  const open = await all(c.db, `SELECT id FROM requests WHERE status IN ('new','priced','buy') AND tg_group_msg_id IS NULL ORDER BY id LIMIT 20`);
-  for (const { id } of open) await telegramGroupSync(c, await getRequest(c.db, id), 'created');
-  const html = `✅ <b>${esc(ch.result.title)}</b> kanali ulandi. Yangi so‘rovlar endi kanalga tushadi.\n` +
-    (open.length ? `📤 Ochiq ${open.length} ta so‘rov kanalga joylandi.\n` : '') +
+  let userId = forced;
+  if (userId === undefined) {
+    const m = await matchManager(db, ch.result.title);
+    if (!m) return { needManager: true, chat: ch.result };
+    userId = m.id;
+  }
+  const id = String(ch.result.id);
+  const linked = ch.result.linked_chat_id ? String(ch.result.linked_chat_id) : null;
+  if (userId) await run(db, 'DELETE FROM km_channels WHERE user_id = ? AND chat_id != ?', userId, id); // bitta menejer — bitta kanal
+  await run(db, `INSERT INTO km_channels (chat_id, user_id, title, discussion_id, disabled, updated_at)
+                 VALUES (?, ?, ?, ?, 0, datetime('now','+5 hours'))
+                 ON CONFLICT(chat_id) DO UPDATE SET user_id = excluded.user_id, title = excluded.title,
+                   discussion_id = excluded.discussion_id, disabled = 0, updated_at = excluded.updated_at`,
+    id, userId || null, ch.result.title, linked);
+  await run(db, 'DELETE FROM settings WHERE key = ?', `km_unmatched:${id}`);
+  const moved = await resyncChannels(c);
+  const who = userId ? (await one(db, 'SELECT name FROM users WHERE id = ?', userId))?.name : null;
+  const html = `✅ <b>${esc(ch.result.title)}</b> kanali ulandi — ` +
+    (who ? `menejer: <b>${esc(who)}</b>. Shu menejerning so‘rovlari endi shu kanalga tushadi.\n` : 'umumiy kanal (o‘z kanali yo‘q menejerlar uchun).\n') +
+    (moved ? `📤 ${moved} ta ochiq so‘rov kanalga joylandi.\n` : '') +
     (linked ? '💬 Izohlar ulangan. Bot muhokama guruhida ham admin bo‘lishi kerak — aks holda izohlarni o‘qiy olmaydi.'
-      : '⚠️ Kanalga muhokama guruhi ulanmagan: post ostida izoh yozib bo‘lmaydi. Kanal sozlamalari → Discussion → guruh ulang, keyin «📣 KM kanali» → «Qayta ulash».');
+      : '⚠️ Kanalga muhokama guruhi ulanmagan: post ostida izoh yozib bo‘lmaydi. Kanal sozlamalari → Discussion → guruh ulang, keyin kanalni qayta ulang.');
   return { ok: true, html };
+}
+
+async function askManagerFor(c, chatId, chat) {
+  await setState(c.db, chatId, 'bind_pick', { chat: String(chat.id) });
+  const cms = await all(c.db, "SELECT id, name FROM users WHERE role = 'cm' AND active = 1 ORDER BY name");
+  return send(c, chatId, `«${esc(chat.title)}» kanali nomidan menejer aniqlanmadi. Bu kanal qaysi menejerniki?`,
+    inline([...cms.map((m) => [btn(m.name, `chm:${m.id}`)]), [btn('🌐 Umumiy kanal (barcha menejerlar)', 'chm:0')], [btn('↩️ Bekor qilish', 'x')]]));
 }
 
 async function bindChannel(c, chatId, msg) {
@@ -365,18 +415,41 @@ async function bindChannel(c, chatId, msg) {
   if (!target) return send(c, chatId, 'Kanaldan istalgan postni shu yerga forward qiling (yoki kanal @username ini yozing).', inline([[btn('↩️ Bekor qilish', 'x')]]));
   const res = await connectChannel(c, target);
   if (res.error) return send(c, chatId, res.error);
+  if (res.needManager) return askManagerFor(c, chatId, res.chat);
   await clearState(c.db, chatId);
   return send(c, chatId, res.html);
 }
 
-// Avtomatik ulash: bot admin bo'lgan kanalga post yozilsa yoki bot kanalga admin qilinsa — hali kanal ulanmagan bo'lsa,
-// shu kanal KM kanali sifatida ulanadi va adminlarga xabar boriladi. Admin «Uzish» ni bosgan bo'lsa, avtomatik ulanmaydi.
+const notifyAdmins = async (c, html) => {
+  for (const a of await all(c.db, "SELECT l.chat_id FROM tg_links l JOIN users u ON u.id = l.user_id WHERE u.role = 'admin' AND u.active = 1")) await send(c, a.chat_id, html);
+};
+
+// Avtomatik ulash: bot admin bo'lgan kanalga post yozilsa yoki bot kanalga admin qilinsa — kanal nomidagi ism bo'yicha
+// menejerga biriktiriladi. Admin uzgan kanal avtomatik ulanmaydi. Menejer aniqlanmasa — adminlarga bir marta xabar.
 async function autoBindChannel(c, chat) {
   if (!chat || chat.type !== 'channel') return;
-  if (await channelId(c.db) || await setting(c.db, 'km_channel_off')) return;
-  const res = await connectChannel(c, chat.id);
-  const admins = await all(c.db, "SELECT l.chat_id FROM tg_links l JOIN users u ON u.id = l.user_id WHERE u.role = 'admin' AND u.active = 1");
-  for (const a of admins) await send(c, a.chat_id, res.error ? `⚠️ Kanalni avtomatik ulab bo‘lmadi.\n${res.error}` : `🤖 Avtomatik: ${res.html}`);
+  const db = c.db;
+  const row = await one(db, 'SELECT * FROM km_channels WHERE chat_id = ?', String(chat.id));
+  if (row && (row.disabled || row.user_id)) return;
+  const m = await matchManager(db, chat.title || '');
+  if (!m) {
+    if (row || await setting(db, `km_unmatched:${chat.id}`)) return;
+    await run(db, 'INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO NOTHING', `km_unmatched:${chat.id}`, '1');
+    return notifyAdmins(c, `⚠️ «${esc(chat.title)}» kanali nomidan menejer aniqlanmadi. Kanal nomiga menejer familiyasini yozing yoki «📣 KM kanali» → «➕ Kanal qo‘shish» orqali qo‘lda ulang.`);
+  }
+  const res = await connectChannel(c, chat.id, m.id);
+  return notifyAdmins(c, res.error ? `⚠️ Kanalni avtomatik ulab bo‘lmadi.\n${res.error}` : `🤖 Avtomatik: ${res.html}`);
+}
+
+// Cron: umumiy kanal sifatida ulangan kanallar nomidan menejer topilsa — o'sha menejerga biriktiriladi
+async function rematchChannels(c) {
+  for (const row of await all(c.db, 'SELECT chat_id FROM km_channels WHERE disabled = 0 AND user_id IS NULL')) {
+    const ch = await tg(c, 'getChat', { chat_id: row.chat_id });
+    const m = ch?.ok && await matchManager(c.db, ch.result.title);
+    if (!m) continue;
+    const res = await connectChannel(c, row.chat_id, m.id);
+    if (res.ok) await notifyAdmins(c, `🤖 Avtomatik: ${res.html}`);
+  }
 }
 
 async function onMessage(c, msg) {
@@ -747,7 +820,7 @@ async function onCallback(c, q) {
   const privateId = q.from.id;
   const user = await linkedUser(db, privateId);
   if (!user) { await answer(inGroup ? 'Avval botga shaxsiy chatda /start orqali kiring' : 'Avval /start orqali kiring', true); return; }
-  if (inGroup && String(chatId) !== await channelId(db)) return answer();
+  if (inGroup && !(await isKmChannel(db, chatId))) return answer();
 
   const [cmd, arg, arg2] = data.split(':');
   try {
@@ -963,12 +1036,30 @@ async function onCallback(c, q) {
         await setState(db, chatId, 'bind_channel');
         await answer();
         return send(c, chatId, 'Kanaldan istalgan postni shu yerga <b>forward</b> qiling (yoki kanal @username ini yozing).', inline([[btn('↩️ Bekor qilish', 'x')]]));
-      case 'chu':
+      case 'chu': {
         if (user.role !== 'admin') throw new HttpError(403, 'Faqat admin uchun');
-        await run(db, "DELETE FROM settings WHERE key IN ('km_channel', 'km_discussion')");
-        await run(db, "INSERT INTO settings (key, value) VALUES ('km_channel_off', '1') ON CONFLICT(key) DO UPDATE SET value = '1'");
+        const rows = await all(db, `SELECT k.chat_id, k.title, u.name FROM km_channels k LEFT JOIN users u ON u.id = k.user_id WHERE k.disabled = 0`);
+        await answer();
+        if (!rows.length) return send(c, chatId, 'Ulangan kanal yo‘q.');
+        return send(c, chatId, 'Qaysi kanalni uzasiz? Uzilgan kanal avtomatik qayta ulanmaydi (faqat «➕ Kanal qo‘shish» orqali).',
+          inline([...rows.map((r) => [btn(`${r.title || r.chat_id}${r.name ? ` — ${r.name.split(' ')[0]}` : ' — umumiy'}`, `chx:${r.chat_id}`)]), [btn('↩️ Bekor qilish', 'x')]]));
+      }
+      case 'chx': {
+        if (user.role !== 'admin') throw new HttpError(403, 'Faqat admin uchun');
+        await run(db, "UPDATE km_channels SET disabled = 1, updated_at = datetime('now','+5 hours') WHERE chat_id = ?", arg);
+        const moved = await resyncChannels(c);
         await answer('Uzildi');
-        return edit(c, chatId, messageId, 'KM kanali uzildi. So‘rovlar endi faqat menejerlarning shaxsiy chatiga boradi.');
+        return edit(c, chatId, messageId, `Kanal uzildi.${moved ? ` ${moved} ta ochiq so‘rov umumiy kanalga ko‘chirildi.` : ''}`);
+      }
+      case 'chm': {
+        if (user.role !== 'admin') throw new HttpError(403, 'Faqat admin uchun');
+        const st = await getState(db, chatId);
+        if (st.state !== 'bind_pick') return answer('Bu bosqich tugagan');
+        const res = await connectChannel(c, st.data.chat, Number(arg) || null);
+        await clearState(db, chatId);
+        await answer();
+        return edit(c, chatId, messageId, res.error || res.html);
+      }
       case 'x':
         await clearState(db, chatId);
         await answer('Bekor qilindi');
@@ -1023,6 +1114,7 @@ export async function telegramHealth(c) {
   console.log(JSON.stringify({ msg: 'telegram health', ...health }));
   await run(c.db, `INSERT INTO settings (key, value) VALUES ('tg_health', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value`,
     JSON.stringify(health));
+  await rematchChannels(c);
   if (fixed) await run(c.db, `INSERT INTO settings (key, value) VALUES ('tg_webhook_fixed', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value`,
     JSON.stringify({ at: health.at, ...fixed }));
 }

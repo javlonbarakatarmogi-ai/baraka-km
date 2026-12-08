@@ -11,16 +11,18 @@ await login(SELLER, 'vali'); await login(SELLER2, 'nodira'); await login(CM, 'gi
 
 console.log('KM kanalini ulash');
 let r = await msg(ADMIN, '📣 KM kanali');
-check('ulanmagan holat va yo‘riqnoma', has(r, /ulanmagan/) && buttons(r).includes('chb'), r);
+check('ulanmagan holat va yo‘riqnoma', has(r, /kanal yo‘q/) && has(r, /Kanal qo‘shish/) && buttons(r).includes('chb'), r);
 check('menejerda bu tugma yo‘q', !has(await msg(CM, '📣 KM kanali'), /KM kanali/));
 check('menejer ulay olmaydi', alerts(await cb(CM, 'chb')).some((a) => /admin/.test(a)));
 await cb(ADMIN, 'chb');
 r = await msg(ADMIN, 'salom');
 check('forward bo‘lmasa qayta so‘raydi', has(r, /forward qiling/), r);
 r = await forwardFromChannel(ADMIN, CHANNEL, 7);
-check('kanal ulandi, izohlar ham', has(r, /kanali ulandi/) && has(r, /Izohlar ulangan/), r);
+check('nomidan menejer aniqlanmadi — so‘raydi', has(r, /menejer aniqlanmadi/) && buttons(r).includes('chm:0'), r);
+r = await cb(ADMIN, 'chm:0');
+check('kanal ulandi (umumiy), izohlar ham', has(r, /kanali ulandi/) && has(r, /umumiy kanal/) && has(r, /Izohlar ulangan/), r);
 r = await msg(ADMIN, '📣 KM kanali');
-check('holat: ulangan', has(r, /BARAKA KM/) && has(r, /ulangan/), r);
+check('holat: umumiy kanal ulangan', has(r, /Umumiy kanal: «BARAKA KM»/), r);
 
 console.log('Yangi so‘rov rasm bilan → kanalga post');
 async function newRequest(chat, catWord, catId, model, withPhoto) {
@@ -152,6 +154,8 @@ check('matnli post editMessageText bilan', calls(r, 'editMessageText').some((c) 
 
 console.log('Kanalni uzish → shaxsiy chat orqali');
 r = await cb(ADMIN, 'chu');
+check('uzish uchun kanallar ro‘yxati', buttons(r).includes(`chx:${CHANNEL}`), r);
+r = await cb(ADMIN, `chx:${CHANNEL}`);
 check('kanal uzildi', has(r, /uzildi/), r);
 r = await newRequest(SELLER, 'muzlatgich', 3, 'Artel HD 455', false);
 const idM = idOf(await cb(SELLER, 'nc_ok'));
