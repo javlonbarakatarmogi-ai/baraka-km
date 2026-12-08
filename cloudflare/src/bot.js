@@ -109,10 +109,10 @@ function card(r, user) {
   }
   if (r.photo_file_id) lines.push('📷 Rasm biriktirilgan');
   lines.push(`Holat: <b>${STATUS_TEXT[r.status]}</b>${r.status === 'new' && (r.accepted || r.accepted_at) ? ' · ✋ menejer ko‘rib chiqmoqda' : ''}`);
-  if (r.price) lines.push(`💵 Narx: <b>${fmtMoney(r.price)} so‘m</b> · Hamkor: ${esc(r.partner)}`);
+  if (r.price) lines.push(`💵 Narx: <b>${fmtMoney(r.price)} so‘m</b>${r.partner ? ` · Hamkor: ${esc(r.partner)}` : ''}`);
   if (r.cm_comment) lines.push(`Izoh: ${esc(r.cm_comment)}`);
   if (r.reopen_count) {
-    lines.push(`🔁 Qayta so‘ralgan (${r.reopen_count}). Oldingi narx: ${fmtMoney(r.prev_price)} so‘m, ${esc(r.prev_partner)}`);
+    lines.push(`🔁 Qayta so‘ralgan (${r.reopen_count}). Oldingi narx: ${fmtMoney(r.prev_price)} so‘m${r.prev_partner ? `, ${esc(r.prev_partner)}` : ''}`);
     if (r.reopen_note) lines.push(`   Sotuvchi: ${esc(r.reopen_note)}`);
   }
   if (r.status === 'rejected' && r.reject_reason) lines.push(`Sabab: ${esc(r.reject_reason)}`);
@@ -131,7 +131,7 @@ const OPEN = ['new', 'priced', 'buy'];
 function cardButtons(r, user) {
   const rows = [];
   if (user.role === 'cm' && r.manager_id === user.id) {
-    if (r.status === 'new') rows.push(r.accepted ? [btn('💰 Narx berish', `p:${r.id}`)] : [btn('✋ Qabul qildim', `a:${r.id}`), btn('💰 Narx berish', `p:${r.id}`)]);
+    if (r.status === 'new') rows.push(newButtons(r, r.accepted));
     if (r.status === 'buy') rows.push([btn('📦 Sotib olindi', `d:${r.id}`)]);
     if (OPEN.includes(r.status)) rows.push([btn('💬 Sotuvchiga yozish', `w:${r.id}`)]);
   }
@@ -147,8 +147,11 @@ function cardButtons(r, user) {
 }
 
 // Guruhdagi kartochka tugmalari (bosgan odam tekshiriladi: faqat mas'ul menejer)
+function newButtons(r, accepted) {
+  return [accepted ? btn('💰 Narx berish', `p:${r.id}`) : btn('✋ Qabul qildim', `a:${r.id}`), btn('🚫 Rad etish', `dc:${r.id}`)];
+}
 function groupButtons(r) {
-  if (r.status === 'new') return r.accepted_at ? [[btn('💰 Narx berish', `p:${r.id}`)]] : [[btn('✋ Qabul qildim', `a:${r.id}`), btn('💰 Narx berish', `p:${r.id}`)]];
+  if (r.status === 'new') return [newButtons(r, !!r.accepted_at)];
   if (r.status === 'buy') return [[btn('📦 Sotib olindi', `d:${r.id}`)]];
   return [];
 }
@@ -207,8 +210,9 @@ async function channelFor(db, managerId) {
 const isKmChannel = async (db, chatId) => !!(await one(db, 'SELECT 1 FROM km_channels WHERE chat_id = ?', String(chatId)));
 const CHANNEL_VIEW = { role: 'cm', id: -1 }; // kanaldagi kartochka: vaqtlarsiz, sotuvchi ko'rsatiladi
 const STATUS_LINE = {
-  accepted: (r) => `✋ ${esc(r.manager_name)} qabul qildi`,
-  priced: (r) => `💵 Narx berildi: <b>${fmtMoney(r.price)} so‘m</b>, ${esc(r.partner)}${r.cm_comment ? `\nIzoh: ${esc(r.cm_comment)}` : ''}`,
+  accepted: (r) => `✋ ${esc(r.manager_name)} qabul qildi. Muhokama — shu izohlarda`,
+  priced: (r) => `💵 Narx berildi: <b>${fmtMoney(r.price)} so‘m</b>${r.partner ? `, ${esc(r.partner)}` : ''}${r.cm_comment ? `\nIzoh: ${esc(r.cm_comment)}` : ''}`,
+  declined: (r) => `🚫 ${esc(r.manager_name)} rad etdi.\nSabab: ${esc(r.reject_reason || '—')}`,
   buy: () => '🛒 Sotuvchi: <b>sotib olish kerak</b>',
   purchased: () => '📦 Sotib olindi. So‘rov yopildi',
   rejected: (r) => `🙅 Mijoz otkaz qildi${r.reject_reason ? `: ${esc(r.reject_reason)}` : ''}. So‘rov yopildi`,
@@ -266,11 +270,8 @@ async function resyncChannels(c) {
 }
 
 export async function telegramGroupSync(c, r, action) {
-  if (!c.env.TG_BOT_TOKEN) return;
-  if (action === 'created' || !r.tg_group_msg_id || !r.tg_channel_id) {
-    await postRequest(c, r);
-    return;
-  }
+  if (!c.env.TG_BOT_TOKEN) return false;
+  if (action === 'created' || !r.tg_group_msg_id || !r.tg_channel_id) return postRequest(c, r);
   const cid = r.tg_channel_id;
   const kb = inline(groupButtons(r));
   if (r.photo_file_id) {
@@ -280,6 +281,7 @@ export async function telegramGroupSync(c, r, action) {
   }
   const line = STATUS_LINE[action]?.(r);
   if (line) await comment(c, r, line);
+  return true;
 }
 
 // Muhokama: xabarni qarama-qarshi tomonga yetkazish (matn, rasm, ovoz — copyMessage hammasini ko'chiradi)
@@ -346,12 +348,16 @@ async function showMenu(c, chatId, user, intro) {
 async function onGroupMessage(c, msg) {
   const db = c.db;
   const did = String(msg.chat.id);
-  if (!(await one(db, 'SELECT 1 FROM km_channels WHERE discussion_id = ?', did))) return;
   const origin = msg.forward_origin;
   if (msg.is_automatic_forward && origin?.type === 'channel') {
-    await run(db, 'UPDATE requests SET tg_thread_id = ? WHERE tg_group_msg_id = ? AND tg_channel_id = ?', msg.message_id, origin.message_id, String(origin.chat?.id));
+    const chId = String(origin.chat?.id);
+    if (!(await isKmChannel(db, chId))) return;
+    await run(db, 'UPDATE km_channels SET discussion_id = ? WHERE chat_id = ?', did, chId);
+    await run(db, 'UPDATE requests SET tg_thread_id = ?, tg_discussion_id = ? WHERE tg_group_msg_id = ? AND tg_channel_id = ?',
+      msg.message_id, did, origin.message_id, chId);
     return;
   }
+  if (!(await one(db, 'SELECT 1 FROM km_channels WHERE discussion_id = ?', did))) return;
   if (!msg.from || msg.from.is_bot) return;
   const user = await linkedUser(db, msg.from.id);
   if (!user || user.role === 'seller' || (msg.text || '').startsWith('/')) return;
@@ -460,7 +466,19 @@ async function autoBindChannel(c, chat) {
 }
 
 // Cron: umumiy kanal sifatida ulangan kanallar nomidan menejer topilsa — o'sha menejerga biriktiriladi
+async function refreshDiscussions(c) {
+  for (const ch of await all(c.db, 'SELECT chat_id, discussion_id FROM km_channels WHERE disabled = 0')) {
+    const info = await tg(c, 'getChat', { chat_id: ch.chat_id });
+    if (!info?.ok) continue;
+    const linked = info.result.linked_chat_id ? String(info.result.linked_chat_id) : null;
+    if (linked === (ch.discussion_id || null)) continue;
+    await run(c.db, 'UPDATE km_channels SET discussion_id = ? WHERE chat_id = ?', linked, ch.chat_id);
+    await run(c.db, `UPDATE requests SET tg_discussion_id = ? WHERE tg_channel_id = ? AND status IN ('new','priced','buy')`, linked, ch.chat_id);
+  }
+}
+
 async function rematchChannels(c) {
+  await refreshDiscussions(c);
   // Avval nomidan menejer aniqlanmagan kanallar ham qayta tekshiriladi (nomi o'zgargan yoki tanish qoidalari yaxshilangan bo'lsa)
   const unmatched = await all(c.db, "SELECT substr(key, 14) AS chat_id FROM settings WHERE key LIKE 'km_unmatched:%'");
   const general = await all(c.db, 'SELECT chat_id FROM km_channels WHERE disabled = 0 AND user_id IS NULL');
@@ -551,15 +569,21 @@ async function onMessage(c, msg) {
     case 'price_amount': {
       const price = Math.round(Number(t.replace(/[^\d]/g, '')));
       if (!price) return send(c, chatId, 'Narxni raqam bilan yozing, masalan: <code>1 250 000</code>');
-      await setState(db, chatId, 'price_partner', { ...st.data, price });
-      return send(c, chatId, `Narx: <b>${fmtMoney(price)} so‘m</b>.\nEndi <b>hamkor</b> (yetkazib beruvchi) nomini yozing.`);
-    }
-    case 'price_partner': {
-      if (!t) return send(c, chatId, 'Hamkor nomini yozing.');
-      await setState(db, chatId, 'price_comment', { ...st.data, partner: t.slice(0, 200) });
-      return send(c, chatId, 'Izoh yozing (yetkazish muddati, kafolat va h.k.) yoki tugmani bosing.',
+      await setState(db, chatId, 'price_comment', { ...st.data, price });
+      return send(c, chatId, `Narx: <b>${fmtMoney(price)} so‘m</b>.\nIzoh yozing (yetkazish muddati, kafolat va h.k.) yoki tugmani bosing.`,
         inline([[btn('⏭ Izohsiz yuborish', 'pc:skip')]]));
     }
+    case 'decline_reason': {
+      if (!t) return send(c, chatId, 'Rad etish sababini matn bilan yozing.');
+      await clearState(db, chatId);
+      try {
+        const r = await requestAction(c, user, st.data.id, 'decline', { reason: t.slice(0, 300) });
+        return sendCard(c, chatId, view(r, user), user, '🚫 So‘rov rad etildi. Sabab kanaldagi post izohiga va sotuvchiga yuborildi.');
+      } catch (err) {
+        return send(c, chatId, `❌ ${esc(err.message)}`);
+      }
+    }
+    case 'price_partner': // eski holat (hamkor endi so'ralmaydi) — matn izoh sifatida olinadi
     case 'price_comment':
       return submitPrice(c, chatId, user, { ...st.data, comment: t });
     case 'add_name': {
@@ -634,7 +658,7 @@ async function submitNew(c, chatId, user, data, messageId, skipHistory = false) 
       await setState(c.db, chatId, 'new_similar', data);
       const lines = ['📋 <b>Shu mahsulotga yaqinda narx berilgan:</b>', ''];
       for (const x of similar) {
-        lines.push(`№${x.id} · <b>${esc(x.model)}</b>`, `💵 ${fmtMoney(x.price)} so‘m · ${esc(x.partner)}`,
+        lines.push(`№${x.id} · <b>${esc(x.model)}</b>`, `💵 ${fmtMoney(x.price)} so‘m${x.partner ? ` · ${esc(x.partner)}` : ''}`,
           `Menejer: ${esc(x.manager_name)} · ${x.days_ago ? `${x.days_ago} kun oldin` : 'bugun'}`);
         if (x.cm_comment) lines.push(`Izoh: ${esc(x.cm_comment)}`);
         lines.push('');
@@ -933,6 +957,16 @@ async function onCallback(c, q) {
         await answer('Qabul qilindi ✋ Sotuvchiga xabar berildi');
         if (!inGroup) return edit(c, chatId, messageId, card(view(r, user), user), inline(cardButtons(view(r, user), user)));
         return;
+      }
+      case 'dc': { // menejer «🚫 Rad etish»: sababi shaxsiy chatda so'raladi
+        const r = await getRequest(db, arg);
+        if (!r) throw new HttpError(404, 'So‘rov topilmadi');
+        if (user.role !== 'cm' || r.manager_id !== user.id) throw new HttpError(403, 'Bu so‘rov sizga tegishli emas');
+        if (r.status !== 'new') throw new HttpError(409, `Holat: «${STATUS_TEXT[r.status]}»`);
+        await setState(db, privateId, 'decline_reason', { id: r.id });
+        await answer(inGroup ? 'Rad etish sababini bot bilan shaxsiy chatda yozing 👉' : undefined, inGroup);
+        return send(c, privateId, `🚫 №${r.id} · <b>${esc(r.model)}</b>\nNima sababdan rad etyapsiz? Qisqacha yozing — sabab kanaldagi post izohiga tushadi.`,
+          inline([[btn('↩️ Bekor qilish', 'x')]]));
       }
       case 'pc': {
         const st = await getState(db, chatId);

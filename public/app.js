@@ -286,7 +286,7 @@ function renderCard(r) {
   const offer = r.price != null ? `
     <div class="offer">
       <div><small>Narx</small><span class="price">${money(r.price)}</span></div>
-      <div><small>Hamkor</small><b>${esc(r.partner)}</b></div>
+      ${r.partner ? `<div><small>Hamkor</small><b>${esc(r.partner)}</b></div>` : ''}
       ${r.cm_comment ? `<div><small>Menejer izohi</small>${esc(r.cm_comment)}</div>` : ''}
     </div>` : '';
 
@@ -303,7 +303,7 @@ function renderCard(r) {
       <div class="reply" data-id="${r.id}">
         <div class="row">
           <div><label>Narx (so‘m) *</label><input name="price" inputmode="numeric" placeholder="15 900 000" value="${esc(d.price)}"></div>
-          <div><label>Hamkor *</label><input name="partner" maxlength="200" placeholder="Hamkor nomi" value="${esc(d.partner)}"></div>
+          <div><label>Hamkor (ixtiyoriy)</label><input name="partner" maxlength="200" placeholder="Hamkor nomi" value="${esc(d.partner)}"></div>
         </div>
         <label>Izoh</label>
         <textarea name="comment" maxlength="1000" placeholder="Yetkazish muddati, kafolat va h.k.">${esc(d.comment)}</textarea>

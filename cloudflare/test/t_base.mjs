@@ -45,8 +45,8 @@ check('menejerga xabar', r.some((c) => c.payload.chat_id === CM && /Yangi so‘r
 
 console.log('Narx');
 await cb(CM, 'p:1');
-await msg(CM, '5 400 000');
-await msg(CM, 'Artel savdo');
+r = await msg(CM, '5 400 000');
+check('hamkor so‘ralmaydi — darhol izoh so‘raladi', has(r, /Izoh yozing/) && !has(r, /hamkor/i) && buttons(r).includes('pc:skip'), r);
 r = await cb(CM, 'pc:skip');
 check('sotuvchiga narx keldi', r.some((c) => c.payload.chat_id === SELLER && /Narx keldi/.test(c.payload.text || '')), r);
 r = await cb(SELLER, 'b:1');

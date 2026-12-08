@@ -104,14 +104,15 @@ async function logEvent(c, requestId, userId, action) {
   await notifyFor(c, requestId, action);
 }
 
-const priceLine = (price, partner) => `${fmtMoney(price)} so‘m, ${partner}`;
+const priceLine = (price, partner) => `${fmtMoney(price)} so‘m${partner ? `, ${partner}` : ''}`;
 
 async function notifyFor(c, requestId, action) {
   const r = await getRequest(c.db, requestId);
   if (!r) return;
   const n = {
     created: [r.manager_id, `Yangi so‘rov №${r.id}`, `${r.model} — ${r.seller_name}, ${r.branch}`],
-    priced: [r.seller_id, `Narx keldi: №${r.id}`, `${r.model}: ${fmtMoney(r.price)} so‘m, ${r.partner}`],
+    priced: [r.seller_id, `Narx keldi: №${r.id}`, `${r.model}: ${priceLine(r.price, r.partner)}${r.cm_comment ? `. ${r.cm_comment}` : ''}`],
+    declined: [r.seller_id, `Menejer rad etdi: №${r.id}`, `${r.model} — ${r.manager_name} rad etdi${r.reject_reason ? `. Sabab: ${r.reject_reason}` : ''}`],
     buy: [r.manager_id, `Sotib olish kerak: №${r.id}`, `${r.model} — ${r.branch} uchun buyurtma bering`],
     rejected: [r.manager_id, `Rad etildi: №${r.id}`, `${r.model} — ${r.seller_name} rad etdi${r.reject_reason ? `. Sabab: ${r.reject_reason}` : ''}`],
     reopened: [r.manager_id, `Qayta so‘rov: №${r.id}`,
@@ -119,12 +120,14 @@ async function notifyFor(c, requestId, action) {
     accepted: [r.seller_id, `Ko‘rib chiqilmoqda: №${r.id}`, `${r.model} — ${r.manager_name} so‘rovni qabul qildi`],
     purchased: [r.seller_id, `Sotib olindi: №${r.id}`, `${r.model} — ${r.manager_name} sotib oldi`],
   }[action];
-  await telegramGroupSync(c, r, action); // KM guruhidagi mavzu va kartochka
+  const posted = await telegramGroupSync(c, r, action); // menejer kanalidagi post va izohlar
   if (!n) return;
   const [userId, title, body] = n;
+  // Menejerga: so'rov uning kanaliga tushgan bo'lsa, bot shaxsiy chatiga takror yuborilmaydi (faqat kanalda)
+  const skipTelegram = posted && userId === r.manager_id;
   await run(c.db, 'INSERT INTO notifications (user_id, request_id, title, body) VALUES (?, ?, ?, ?)', userId, r.id, title, body);
   await sendPush(c, userId);
-  await telegramNotify(c, userId, r, action, title, body); // Telegram botga ham (tugmalar bilan)
+  if (!skipTelegram) await telegramNotify(c, userId, r, action, title, body); // Telegram botga ham (tugmalar bilan)
 }
 
 // ---------- Web Push (VAPID) ----------
@@ -472,7 +475,7 @@ export async function createRequest(c, user, body) {
   return forUser(await getRequest(db, id), user);
 }
 
-// action: price | buy | reject | purchased | reopen | accept
+// action: price | buy | reject | purchased | reopen | accept | decline
 export async function requestAction(c, user, id, action, body = {}) {
   const req = await getRequest(c.db, id);
   if (!req) throw new HttpError(404, 'So‘rov topilmadi');
@@ -480,8 +483,7 @@ export async function requestAction(c, user, id, action, body = {}) {
     case 'price': {
       const price = Math.round(Number(String(body.price ?? '').replace(/[^\d.]/g, '')));
       if (!price || price <= 0) throw new HttpError(400, 'Narxni to‘g‘ri kiriting');
-      const partner = text(body.partner, 200);
-      if (!partner) throw new HttpError(400, 'Hamkorni yozing');
+      const partner = text(body.partner, 200) || null; // ixtiyoriy (botda so'ralmaydi)
       return transition(c, req, user, {
         from: 'new', to: 'priced', role: 'cm', action: 'priced', stamp: 'priced_at',
         fields: { price, partner, cm_comment: text(body.comment, 1000) },
@@ -501,6 +503,12 @@ export async function requestAction(c, user, id, action, body = {}) {
           prev_price: req.price, prev_partner: req.partner, price: null, partner: null, cm_comment: null, priced_at: null,
           accepted_at: null, reopen_count: (req.reopen_count || 0) + 1, reopen_note: text(body.note, 500) || null,
         },
+      });
+    case 'decline': // menejer «🚫 Rad etish»: sababi majburiy, so'rov yopiladi
+      if (!text(body.reason, 300)) throw new HttpError(400, 'Rad etish sababini yozing');
+      return transition(c, req, user, {
+        from: 'new', to: 'rejected', role: 'cm', action: 'declined', stamp: 'decided_at',
+        fields: { reject_reason: text(body.reason, 300) },
       });
     case 'accept': // menejer «✋ Qabul qildim»: holat o'zgarmaydi, faqat vaqt yoziladi
       if (req.accepted_at) throw new HttpError(409, 'So‘rov allaqachon qabul qilingan');
