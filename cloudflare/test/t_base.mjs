@@ -16,13 +16,17 @@ console.log('Kategoriya tanlash: ota tugmalari → bola + menejer telefoni');
     && p.some((c) => c.payload.reply_markup?.inline_keyboard?.flat().some((b) => b.text === 'Boshqa')), p);
   let k = await cb(SELLER, 'pa:1');
   check('bola kategoriyalar, menejer ismi va telefoni', buttons(k).includes('nc:1') && buttons(k).includes('nc:3') && !buttons(k).includes('nc:2')
-    && has(k, /Giyazov Xabibjon/) && has(k, /\+998 90 293 21 11/) && buttons(k).includes('pb'), k);
+    && has(k, /Giyazov Xabibjon\n📞 \+998902932111/) && buttons(k).includes('pb'), k);
   k = await cb(SELLER, 'pa:2');
   check('«Boshqa» guruhi faqat ota kategoriyasizlar', buttons(k).includes('nc:2') && !buttons(k).includes('nc:1'), k);
   k = await cb(SELLER, 'pb');
   check('orqaga — ota kategoriyalar', buttons(k).includes('pa:1'), k);
   k = await cb(SELLER, 'nc:1');
-  check('tanlangach: menejer telefoni va namuna', has(k, /Maishiy texnika › Televizorlar/) && has(k, /\+998 90 293 21 11/) && has(k, /Namuna/), k);
+  check('tanlangach: menejer telefoni alohida qatorda, namuna, orqaga', has(k, /Maishiy texnika › Televizorlar/) && has(k, /\n📞 \+998902932111/) && has(k, /Namuna/) && buttons(k).includes('pk:1'), k);
+  k = await cb(SELLER, 'pk:1');
+  check('orqaga — shu ota kategoriyaning bolalari', buttons(k).includes('nc:1') && buttons(k).includes('nc:3') && buttons(k).includes('pb'), k);
+  k = await msg(SELLER, 'televizor');
+  check('qaytgandan keyin qidiruv ham ishlaydi', buttons(k).includes('nc:1'), k);
   await msg(SELLER, '/cancel');
 }
 

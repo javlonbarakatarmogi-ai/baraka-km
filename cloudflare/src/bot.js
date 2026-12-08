@@ -567,7 +567,13 @@ async function sendParents(c, chatId, messageId) {
   const kb = inline(grid(groups.map((g) => btn(g.parent, `pa:${g.key}`))));
   return messageId ? edit(c, chatId, messageId, html, kb) : send(c, chatId, html, kb);
 }
-const phoneLine = (name, phone) => `👤 ${esc(name)}${phone ? ` · 📞 ${esc(phone)}` : ''}`;
+// Telefon alohida qatorda, bo'sh joysiz (+998901234567) — Telegram uni bosib qo'ng'iroq qilsa bo'ladigan havolaga aylantiradi
+const telLink = (phone) => {
+  const d = String(phone || '').replace(/[^\d+]/g, '');
+  if (!d) return '';
+  return d.startsWith('+') ? d : `+${d}`;
+};
+const phoneLine = (name, phone) => `👤 ${esc(name)}${telLink(phone) ? `\n📞 ${telLink(phone)}` : ''}`;
 async function sendChildren(c, chatId, messageId, key) {
   const db = c.db;
   const first = await one(db, 'SELECT parent FROM categories WHERE id = ?', Number(key));
@@ -727,12 +733,25 @@ async function onCallback(c, q) {
         await answer();
         await edit(c, chatId, messageId, [`🗂 Kategoriya: <b>${esc(catName)}</b>`, '', 'Kategoriya menejeri:', phoneLine(cat.manager_name, cat.manager_phone)].join('\n'));
         return send(c, chatId, ['✍️ Endi <b>mahsulotni</b> yozing: brend + model + asosiy xususiyati.', '',
-          'Namuna:', '<code>Samsung 55" QLED QE55Q80C</code>', '<code>iPhone 15 Pro 256GB qora</code>'].join('\n'));
+          'Namuna:', '<code>Samsung 55" QLED QE55Q80C</code>', '<code>iPhone 15 Pro 256GB qora</code>'].join('\n'),
+          inline([[btn('⬅️ Orqaga', `pk:${cat.id}`)]]));
       }
       case 'pa': {
         if (user.role !== 'seller') throw new HttpError(403, 'Faqat sotuvchi uchun');
         await answer();
         return sendChildren(c, chatId, messageId, arg);
+      }
+      case 'pk': { // mahsulot yozish bosqichidan → shu ota kategoriyaning bola kategoriyalariga qaytish
+        if (user.role !== 'seller') throw new HttpError(403, 'Faqat sotuvchi uchun');
+        const st = await getState(db, chatId);
+        if (st.state !== 'new_model') return answer('Bu bosqich tugagan');
+        await setState(db, chatId, 'new_cat');
+        await answer();
+        const cat = await one(db, 'SELECT parent FROM categories WHERE id = ?', Number(arg));
+        const key = cat?.parent?.trim()
+          ? (await one(db, 'SELECT MIN(id) AS id FROM categories WHERE TRIM(parent) = ?', cat.parent.trim()))?.id
+          : (await one(db, "SELECT MIN(id) AS id FROM categories WHERE parent IS NULL OR TRIM(parent) = ''"))?.id;
+        return key ? sendChildren(c, chatId, messageId, key) : sendParents(c, chatId, messageId);
       }
       case 'pb': {
         if (user.role !== 'seller') throw new HttpError(403, 'Faqat sotuvchi uchun');
