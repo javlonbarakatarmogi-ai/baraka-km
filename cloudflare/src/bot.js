@@ -1,7 +1,12 @@
 // KM — Telegram bot. Saytdagi barcha amallar shu yerda ham bor:
-//   sotuvchi: yangi so'rov, javoblarni ko'rish, sotib olish / rad etish
-//   menejer:  narx va hamkor yozish, "Sotib olindi"
-//   admin:    dashbord (vaqtlar bilan), so'nggi so'rovlar, xodimlar (qo'shish, parol), kategoriyalar
+//   sotuvchi: yangi so'rov (rasm bilan), javoblarni ko'rish, sotib olish / qoniqmadim / mijoz otkaz qildi,
+//             60 kun ichida o'xshash mahsulotga berilgan narxni ko'rish
+//   menejer:  qabul qildim, narx va hamkor yozish, "Sotib olindi"
+//   muhokama: har so'rov bo'yicha sotuvchi ↔ menejer yozishmasi (KM guruhi ulangan bo'lsa — mavzu ichida)
+//   admin:    dashbord (vaqtlar bilan), KM reytingi, filiallar, so'nggi so'rovlar, xodimlar, kategoriyalar
+//
+// KM guruhi: supergroup, Topics yoqilgan, bot admin ("Manage topics"). Admin guruhda /ulash yozadi.
+// Har so'rov guruhda alohida mavzu (topic) bo'ladi; mavzudagi yozishma sotuvchiga yetkaziladi.
 // Qoidalar sayt bilan bir xil (worker.js dagi umumiy funksiyalar ishlatiladi).
 // Vaqt ma'lumotlari faqat adminga ko'rsatiladi.
 //
@@ -11,6 +16,7 @@
 import {
   HttpError, all, one, run, text, getRequest, forUser, stats, adminRequests, adminUsers, myRequests,
   STATUS_TEXT, fmtMoney, verifyCredentials, createRequest, requestAction, createUser, setUserPassword, saveCategory,
+  similarAnswers,
 } from './worker.js';
 
 // ---------- Telegram API ----------
@@ -38,6 +44,8 @@ const send = (c, chatId, html, extra = {}) =>
   tg(c, 'sendMessage', { chat_id: chatId, text: html, parse_mode: 'HTML', disable_web_page_preview: true, ...extra });
 const edit = (c, chatId, messageId, html, extra = {}) =>
   tg(c, 'editMessageText', { chat_id: chatId, message_id: messageId, text: html, parse_mode: 'HTML', disable_web_page_preview: true, ...extra });
+const sendPhoto = (c, chatId, fileId, html, extra = {}) =>
+  tg(c, 'sendPhoto', { chat_id: chatId, photo: fileId, caption: html.slice(0, 1000), parse_mode: 'HTML', ...extra });
 const inline = (rows) => ({ reply_markup: { inline_keyboard: rows } });
 const btn = (label, data) => ({ text: label, callback_data: data });
 
@@ -87,12 +95,19 @@ function card(r, user) {
   for (const [k, label] of [['color', 'Rang'], ['memory', 'Xotira'], ['details', 'Ma’lumot'], ['customer', 'Mijoz']]) {
     if (r[k]) lines.push(`${label}: ${esc(r[k])}`);
   }
-  lines.push(`Holat: <b>${STATUS_TEXT[r.status]}</b>`);
+  if (r.photo_file_id) lines.push('📷 Rasm biriktirilgan');
+  lines.push(`Holat: <b>${STATUS_TEXT[r.status]}</b>${r.status === 'new' && (r.accepted || r.accepted_at) ? ' · ✋ menejer ko‘rib chiqmoqda' : ''}`);
   if (r.price) lines.push(`💵 Narx: <b>${fmtMoney(r.price)} so‘m</b> · Hamkor: ${esc(r.partner)}`);
   if (r.cm_comment) lines.push(`Izoh: ${esc(r.cm_comment)}`);
+  if (r.reopen_count) {
+    lines.push(`🔁 Qayta so‘ralgan (${r.reopen_count}). Oldingi narx: ${fmtMoney(r.prev_price)} so‘m, ${esc(r.prev_partner)}`);
+    if (r.reopen_note) lines.push(`   Sotuvchi: ${esc(r.reopen_note)}`);
+  }
+  if (r.status === 'rejected' && r.reject_reason) lines.push(`Sabab: ${esc(r.reject_reason)}`);
   // Vaqtlar faqat adminga (forUser boshqalardan bu maydonlarni olib tashlagan)
   if (user.role === 'admin') {
     lines.push(`🕒 Yuborildi: ${esc(r.created_at)}`);
+    if (r.accepted_at) lines.push(`   Qabul qilindi: ${dur(r.accept_min)} o‘tib`);
     if (r.priced_at) lines.push(`   Narx berildi: ${dur(r.answer_min)} o‘tib`);
     if (r.decided_at) lines.push(`   Sotuvchi qarori: ${dur(r.decide_min)} o‘tib`);
     if (r.purchased_at) lines.push(`   Sotib olindi: ${dur(r.deliver_min)} o‘tib`);
@@ -100,16 +115,34 @@ function card(r, user) {
   return lines.join('\n');
 }
 
+const OPEN = ['new', 'priced', 'buy'];
 function cardButtons(r, user) {
+  const rows = [];
   if (user.role === 'cm' && r.manager_id === user.id) {
-    if (r.status === 'new') return [[btn('💰 Narx berish', `p:${r.id}`)]];
-    if (r.status === 'buy') return [[btn('📦 Sotib olindi', `d:${r.id}`)]];
+    if (r.status === 'new') rows.push(r.accepted ? [btn('💰 Narx berish', `p:${r.id}`)] : [btn('✋ Qabul qildim', `a:${r.id}`), btn('💰 Narx berish', `p:${r.id}`)]);
+    if (r.status === 'buy') rows.push([btn('📦 Sotib olindi', `d:${r.id}`)]);
+    if (OPEN.includes(r.status)) rows.push([btn('💬 Sotuvchiga yozish', `w:${r.id}`)]);
   }
-  if (user.role === 'seller' && r.seller_id === user.id && r.status === 'priced') {
-    return [[btn('✅ Sotib olish', `b:${r.id}`), btn('❌ Rad etish', `r:${r.id}`)]];
+  if (user.role === 'seller' && r.seller_id === user.id) {
+    if (r.status === 'priced') {
+      rows.push([btn('✅ Sotib olish', `b:${r.id}`), btn('🔁 Qoniqmadim', `u:${r.id}`)]);
+      rows.push([btn('🙅 Mijoz otkaz qildi', `r:${r.id}`)]);
+    }
+    if (r.status === 'new') rows.push([btn('🙅 Mijoz otkaz qildi', `r:${r.id}`)]);
+    if (OPEN.includes(r.status)) rows.push([btn('💬 Menejerga yozish', `w:${r.id}`)]);
   }
+  return rows;
+}
+
+// Guruhdagi kartochka tugmalari (bosgan odam tekshiriladi: faqat mas'ul menejer)
+function groupButtons(r) {
+  if (r.status === 'new') return r.accepted_at ? [[btn('💰 Narx berish', `p:${r.id}`)]] : [[btn('✋ Qabul qildim', `a:${r.id}`), btn('💰 Narx berish', `p:${r.id}`)]];
+  if (r.status === 'buy') return [[btn('📦 Sotib olindi', `d:${r.id}`)]];
   return [];
 }
+
+// forUser vaqtlarni olib tashlaydi; «qabul qilinganmi» belgisi esa hammaga kerak
+const view = (r, user) => r && { ...forUser(r, user), accepted: !!(r.accepted_at || r.accepted) };
 
 const sendCard = (c, chatId, r, user, prefix = '') =>
   send(c, chatId, (prefix ? prefix + '\n\n' : '') + card(r, user), inline(cardButtons(r, user)));
@@ -120,9 +153,68 @@ export async function telegramNotify(c, userId, r, action, title) {
   const chats = await all(c.db, 'SELECT l.chat_id, u.* FROM tg_links l JOIN users u ON u.id = l.user_id WHERE l.user_id = ? AND u.active = 1', userId);
   for (const row of chats) {
     const user = { ...row, id: row.user_id ?? userId };
-    const view = forUser(r, user);
-    c.ctx.waitUntil(sendCard(c, row.chat_id, view, user, `🔔 <b>${esc(title)}</b>`));
+    c.ctx.waitUntil((async () => {
+      if (action === 'created' && r.photo_file_id) await sendPhoto(c, row.chat_id, r.photo_file_id, `№${r.id} · ${esc(r.model)}`);
+      await sendCard(c, row.chat_id, view(r, user), user, `🔔 <b>${esc(title)}</b>`);
+    })());
   }
+}
+
+// ---------- KM guruhi: har so'rov — alohida mavzu (topic) ----------
+const groupId = async (db) => (await one(db, "SELECT value FROM settings WHERE key = 'km_group'"))?.value;
+const GROUP_VIEW = { role: 'cm', id: -1 }; // guruhdagi kartochka: vaqtlarsiz, sotuvchi ko'rsatiladi
+const STATUS_LINE = {
+  accepted: (r) => `✋ ${esc(r.manager_name)} qabul qildi`,
+  priced: (r) => `💵 Narx berildi: <b>${fmtMoney(r.price)} so‘m</b>, ${esc(r.partner)}${r.cm_comment ? `\nIzoh: ${esc(r.cm_comment)}` : ''}`,
+  buy: () => '🛒 Sotuvchi: <b>sotib olish kerak</b>',
+  purchased: () => '📦 Sotib olindi. So‘rov yopildi',
+  rejected: (r) => `🙅 Mijoz otkaz qildi${r.reject_reason ? `: ${esc(r.reject_reason)}` : ''}. So‘rov yopildi`,
+  reopened: (r) => `🔁 Sotuvchi qoniqmadi${r.reopen_note ? `: ${esc(r.reopen_note)}` : ''}. Yangi narx kerak`,
+};
+
+export async function telegramGroupSync(c, r, action) {
+  if (!c.env.TG_BOT_TOKEN) return;
+  const gid = await groupId(c.db);
+  if (!gid) return;
+  const html = card({ ...r, accepted: !!r.accepted_at }, GROUP_VIEW);
+  const kb = inline(groupButtons(r));
+  if (action === 'created' || !r.tg_group_msg_id) {
+    const topic = await tg(c, 'createForumTopic', { chat_id: gid, name: `№${r.id} · ${r.model}`.slice(0, 128) });
+    const thread = topic?.ok ? topic.result.message_thread_id : null; // Topics yoqilmagan bo'lsa — umumiy chatga
+    const extra = thread ? { message_thread_id: thread } : {};
+    if (r.photo_file_id) await sendPhoto(c, gid, r.photo_file_id, `№${r.id} · ${esc(r.model)}`, extra);
+    const sent = await send(c, gid, `🆕 <b>Yangi so‘rov</b>\n\n${html}`, { ...kb, ...extra });
+    if (sent?.ok) await run(c.db, 'UPDATE requests SET tg_thread_id = ?, tg_group_msg_id = ? WHERE id = ?', thread, sent.result.message_id, r.id);
+    return;
+  }
+  await edit(c, gid, r.tg_group_msg_id, `${action === 'created' ? '🆕 ' : ''}<b>So‘rov</b>\n\n${html}`, kb);
+  const line = STATUS_LINE[action]?.(r);
+  if (line) await send(c, gid, line, r.tg_thread_id ? { message_thread_id: r.tg_thread_id } : { reply_to_message_id: r.tg_group_msg_id });
+  if (r.tg_thread_id && ['purchased', 'rejected'].includes(action)) await tg(c, 'closeForumTopic', { chat_id: gid, message_thread_id: r.tg_thread_id });
+  if (r.tg_thread_id && action === 'reopened') await tg(c, 'reopenForumTopic', { chat_id: gid, message_thread_id: r.tg_thread_id });
+}
+
+// Muhokama: xabarni qarama-qarshi tomonga yetkazish (matn, rasm, ovoz — copyMessage hammasini ko'chiradi)
+async function relay(c, r, fromUser, msg) {
+  const who = fromUser.role === 'seller' ? `${esc(fromUser.name)} (${esc(r.branch)})` : esc(fromUser.name);
+  const header = `💬 <b>№${r.id} · ${esc(r.model)}</b>\n${who}:`;
+  const targets = [];
+  if (fromUser.role === 'seller') {
+    const gid = await groupId(c.db);
+    if (gid && r.tg_group_msg_id) targets.push({ chat: gid, extra: r.tg_thread_id ? { message_thread_id: r.tg_thread_id } : { reply_to_message_id: r.tg_group_msg_id } });
+    else for (const l of await all(c.db, 'SELECT chat_id FROM tg_links WHERE user_id = ?', r.manager_id)) targets.push({ chat: l.chat_id, extra: {}, reply: true });
+  } else {
+    for (const l of await all(c.db, 'SELECT chat_id FROM tg_links WHERE user_id = ?', r.seller_id)) targets.push({ chat: l.chat_id, extra: {}, reply: true });
+  }
+  const replyKb = (to) => (to ? inline([[btn('↩️ Javob yozish', `w:${r.id}`)]]) : {});
+  for (const t of targets) {
+    if (msg.text) await send(c, t.chat, `${header}\n${esc(msg.text)}`, { ...t.extra, ...replyKb(t.reply) });
+    else {
+      await send(c, t.chat, header, t.extra);
+      await tg(c, 'copyMessage', { chat_id: t.chat, from_chat_id: msg.chat.id, message_id: msg.message_id, ...t.extra, ...replyKb(t.reply) });
+    }
+  }
+  return targets.length;
 }
 
 // ---------- Webhook ----------
@@ -150,11 +242,39 @@ async function showMenu(c, chatId, user, intro) {
   await send(c, chatId, intro || `Asosiy menyu · ${esc(user.name)} (${ROLE_TEXT[user.role]})`, keyboard(user.role));
 }
 
+// Guruhdagi xabarlar: /ulash (admin), mavzudagi yozishmani sotuvchiga yetkazish
+async function onGroupMessage(c, msg) {
+  const db = c.db;
+  const t = (msg.text || '').trim();
+  if (!msg.from || msg.from.is_bot) return;
+  const user = await linkedUser(db, msg.from.id);
+  if (/^\/ulash(@\w+)?$/.test(t)) {
+    if (user?.role !== 'admin') return send(c, msg.chat.id, 'Guruhni faqat bosh admin ulay oladi (avval botga shaxsiy chatda /start orqali kiring).');
+    if (msg.chat.type !== 'supergroup') return send(c, msg.chat.id, 'Bu oddiy guruh. Guruh sozlamalarida «Topics» (Mavzular) ni yoqing — Telegram uni supergroupga aylantiradi, keyin /ulash ni qayta yozing.');
+    await run(db, `INSERT INTO settings (key, value) VALUES ('km_group', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value`, String(msg.chat.id));
+    return send(c, msg.chat.id, `✅ KM guruhi ulandi.${msg.chat.is_forum ? '' : '\n⚠️ «Topics» yoqilmagan: so‘rovlar umumiy chatga tushadi. Har so‘rov alohida mavzu bo‘lishi uchun Topics ni yoqing.'}\nBot guruhda admin bo‘lishi va «Manage topics» huquqiga ega bo‘lishi kerak.`);
+  }
+  if (/^\/uzish(@\w+)?$/.test(t) && user?.role === 'admin') {
+    await run(db, "DELETE FROM settings WHERE key = 'km_group'");
+    return send(c, msg.chat.id, 'KM guruhi uzildi. So‘rovlar endi faqat menejerlarning shaxsiy chatiga boradi.');
+  }
+  if (String(msg.chat.id) !== await groupId(db) || !user || user.role === 'seller' || t.startsWith('/')) return;
+  // Mavzu ichidagi yoki kartochkaga javob qilib yozilgan xabar → shu so'rovning sotuvchisiga
+  const r = msg.message_thread_id
+    ? await one(db, 'SELECT id FROM requests WHERE tg_thread_id = ?', msg.message_thread_id)
+    : msg.reply_to_message && await one(db, 'SELECT id FROM requests WHERE tg_group_msg_id = ?', msg.reply_to_message.message_id);
+  if (!r) return;
+  const req = await getRequest(db, r.id);
+  if (!OPEN.includes(req.status)) return;
+  await relay(c, req, user, msg);
+}
+
 async function onMessage(c, msg) {
+  if (msg.chat?.type === 'group' || msg.chat?.type === 'supergroup') return onGroupMessage(c, msg);
   if (msg.chat?.type !== 'private') return;
   const db = c.db;
   const chatId = msg.chat.id;
-  const t = (msg.text || '').trim();
+  const t = (msg.text || msg.caption || '').trim();
   const user = await linkedUser(db, chatId);
   const st = await getState(db, chatId);
 
@@ -206,7 +326,24 @@ async function onMessage(c, msg) {
         inline([[btn('⏭ O‘tkazib yuborish', 'nd:skip')]]));
     }
     case 'new_details':
-      return confirmNew(c, chatId, { ...st.data, details: t.slice(0, 1000) });
+      return askPhoto(c, chatId, { ...st.data, details: t.slice(0, 1000) });
+    case 'new_photo': {
+      const photo = msg.photo?.at(-1)?.file_id;
+      if (!photo) return send(c, chatId, 'Rasm yuboring yoki «⏭ O‘tkazib yuborish» ni bosing.', inline([[btn('⏭ O‘tkazib yuborish', 'np:skip')]]));
+      return confirmNew(c, chatId, { ...st.data, photo_file_id: photo });
+    }
+    case 'refuse_reason':
+      if (!t) return send(c, chatId, 'Sababni matn bilan yozing.');
+      return doRefuse(c, chatId, user, st.data.id, t.slice(0, 300));
+    case 'reopen_note':
+      return doReopen(c, chatId, user, st.data.id, t.slice(0, 500));
+    case 'chat_to': {
+      await clearState(db, chatId);
+      const r = await getRequest(db, st.data.id);
+      if (!r || !OPEN.includes(r.status)) return send(c, chatId, 'Bu so‘rov yopilgan.');
+      const n = await relay(c, r, user, msg);
+      return send(c, chatId, n ? '✅ Yuborildi.' : '⚠️ Qabul qiluvchi hali botga ulanmagan — xabar yetkazilmadi.');
+    }
     case 'price_amount': {
       const price = Math.round(Number(t.replace(/[^\d]/g, '')));
       if (!price) return send(c, chatId, 'Narxni raqam bilan yozing, masalan: <code>1 250 000</code>');
@@ -276,6 +413,54 @@ async function onMenu(c, chatId, user, t) {
 }
 
 // ---------- Sotuvchi: yangi so'rov ----------
+async function askPhoto(c, chatId, data) {
+  await setState(c.db, chatId, 'new_photo', data);
+  return send(c, chatId, '📷 Mahsulot rasmi bo‘lsa yuboring (masalan, mijoz ko‘rsatgan rasm).', inline([[btn('⏭ O‘tkazib yuborish', 'np:skip')]]));
+}
+
+// Yuborishdan oldin: 60 kun ichida shu kategoriyada o'xshash mahsulotga narx berilganmi?
+async function submitNew(c, chatId, user, data, messageId, skipHistory = false) {
+  if (!skipHistory) {
+    const similar = await similarAnswers(c.db, data.categoryId, data.model);
+    if (similar.length) {
+      await setState(c.db, chatId, 'new_similar', data);
+      const lines = ['📋 <b>Shu mahsulotga yaqinda narx berilgan:</b>', ''];
+      for (const x of similar) {
+        lines.push(`№${x.id} · <b>${esc(x.model)}</b>`, `💵 ${fmtMoney(x.price)} so‘m · ${esc(x.partner)}`,
+          `Menejer: ${esc(x.manager_name)} · ${x.days_ago ? `${x.days_ago} kun oldin` : 'bugun'}`);
+        if (x.cm_comment) lines.push(`Izoh: ${esc(x.cm_comment)}`);
+        lines.push('');
+      }
+      lines.push('Shu ma’lumot yetarlimi? Yetmasa — so‘rov menejerga yuboriladi.');
+      return edit(c, chatId, messageId, lines.join('\n'),
+        inline([[btn('✅ Yetarli, yubormayman', 'hs:ok')], [btn('😕 Qoniqmadim — menejerga yuborish', 'hs:send')]]));
+    }
+  }
+  await clearState(c.db, chatId);
+  const r = await createRequest(c, user, data);
+  return edit(c, chatId, messageId, `✅ <b>So‘rov №${r.id} yuborildi.</b>\n${esc(r.model)} — ${esc(r.manager_name)} narx yozadi. Javob kelganda shu yerga xabar keladi.\nKuzatish: «⏳ Kutilmoqda».`);
+}
+
+// Mijoz otkazi va «Qoniqmadim»
+const REFUSE_REASONS = ['Narx qimmat', 'Muddat uzoq', 'Boshqa joydan oldi', 'Fikridan qaytdi'];
+async function doRefuse(c, chatId, user, id, reason) {
+  await clearState(c.db, chatId);
+  try {
+    const r = await requestAction(c, user, id, 'reject', { reason });
+    return sendCard(c, chatId, view(r, user), user, '🙅 So‘rov yopildi, menejerga xabar berildi.');
+  } catch (err) {
+    return send(c, chatId, `❌ ${esc(err.message)}`);
+  }
+}
+async function doReopen(c, chatId, user, id, note) {
+  await clearState(c.db, chatId);
+  try {
+    const r = await requestAction(c, user, id, 'reopen', { note });
+    return sendCard(c, chatId, view(r, user), user, '🔁 So‘rov menejerga qaytarildi. Yangi narx kelganda xabar beramiz.');
+  } catch (err) {
+    return send(c, chatId, `❌ ${esc(err.message)}`);
+  }
+}
 const norm = (s) => String(s).toLowerCase().replace(/[ʻʼ'‘’`]/g, '').replace(/\s+/g, ' ').trim();
 
 async function askCategory(c, chatId, q, prefix) {
@@ -291,6 +476,7 @@ async function confirmNew(c, chatId, data) {
   await setState(c.db, chatId, 'new_confirm', data);
   const lines = [`<b>So‘rovni tekshiring</b>`, `Kategoriya: ${esc(data.catName)}`, `Mas’ul menejer: ${esc(data.managerName)}`, `Model: ${esc(data.model)}`];
   if (data.details) lines.push(`Ma’lumot: ${esc(data.details)}`);
+  if (data.photo_file_id) lines.push('📷 Rasm: bor');
   return send(c, chatId, lines.join('\n'), inline([[btn('✅ Yuborish', 'nc_ok'), btn('✖️ Bekor qilish', 'nc_no')]]));
 }
 
@@ -299,7 +485,7 @@ async function submitPrice(c, chatId, user, data) {
   await clearState(c.db, chatId);
   try {
     const r = await requestAction(c, user, data.id, 'price', data);
-    return sendCard(c, chatId, r, user, '✅ Javob sotuvchiga yuborildi.');
+    return sendCard(c, chatId, view(r, user), user, '✅ Javob sotuvchiga yuborildi.');
   } catch (err) {
     return send(c, chatId, `❌ ${esc(err.message)}`);
   }
@@ -311,7 +497,7 @@ async function sendDashboard(c, chatId, period, messageId) {
   const T = s.totals;
   const bought = (T.buy || 0) + (T.done || 0);
   const lines = [
-    `📊 <b>Dashbord</b> · ${{ today: 'bugun', 7: '7 kun', 30: '30 kun', all: 'hammasi' }[period]}`,
+    `📊 <b>Dashbord</b> · ${PERIOD_TEXT[period]}`,
     `Jami so‘rov: <b>${T.total}</b>`,
     `✅ Sotib olindi: <b>${bought}</b> (yetkazildi: ${T.done || 0})`,
     `❌ Rad etildi: <b>${T.rejected || 0}</b>`,
@@ -329,8 +515,41 @@ async function sendDashboard(c, chatId, period, messageId) {
     lines.push('', '<b>Sotuvchilar</b>');
     for (const x of active.slice(0, 10)) lines.push(`• ${esc(x.name.split(' ').slice(0, 2).join(' '))} (${esc(x.branch)}): ${x.total} so‘rov · ✅${x.bought} ❌${x.rejected}`);
   }
-  const kb = inline([[btn('Bugun', 'st:today'), btn('7 kun', 'st:7'), btn('30 kun', 'st:30'), btn('Hammasi', 'st:all')]]);
-  return messageId ? edit(c, chatId, messageId, lines.join('\n'), kb) : send(c, chatId, lines.join('\n'), kb);
+  if (T.reopened) lines.splice(6, 0, `🔁 Qoniqmay qaytarilgan: ${T.reopened}`);
+  return messageId ? edit(c, chatId, messageId, lines.join('\n'), periodKb('st', period)) : send(c, chatId, lines.join('\n'), periodKb('st', period));
+}
+
+const PERIOD_TEXT = { today: 'bugun', 7: '7 kun', 30: '30 kun', all: 'hammasi' };
+const periodKb = (cmd, period) => inline([
+  [['today', 'Bugun'], ['7', '7 kun'], ['30', '30 kun'], ['all', 'Hammasi']].map(([p, l]) => btn(p === period ? `• ${l}` : l, `${cmd}:${p}`)),
+  [btn('📊 Umumiy', `st:${period}`), btn('🏆 KM reytingi', `rt:${period}`), btn('🏢 Filiallar', `br:${period}`)],
+]);
+
+// KM reytingi: o'rtacha javob vaqti bo'yicha (kam — yaxshi). Qatnashadi: kamida bitta narx bergan menejer.
+async function sendRating(c, chatId, period, messageId) {
+  const s = await stats(c.db, period);
+  const ranked = s.managers.filter((m) => m.answered).sort((a, b) => a.avg_answer_min - b.avg_answer_min);
+  const idle = s.managers.filter((m) => !m.answered && m.total);
+  const medal = ['🥇', '🥈', '🥉'];
+  const lines = [`🏆 <b>KM reytingi</b> · ${PERIOD_TEXT[period]}`, '<i>O‘rtacha javob vaqti bo‘yicha (kam — yaxshi)</i>', ''];
+  if (!ranked.length) lines.push('Bu davrda hali narx berilmagan.');
+  ranked.forEach((m, i) => {
+    lines.push(`${medal[i] || `${i + 1}.`} <b>${esc(m.name.split(' ').slice(0, 2).join(' '))}</b> — ${dur(m.avg_answer_min)}`);
+    lines.push(`    javob ${m.answered}/${m.total}` + (m.avg_accept_min != null ? ` · qabul ${dur(m.avg_accept_min)}` : '') +
+      ` · ✅${m.bought} ❌${m.rejected}` + (m.reopened ? ` · 🔁${m.reopened}` : '') + (m.waiting_price ? ` · kutmoqda ${m.waiting_price}` : ''));
+  });
+  for (const m of idle) lines.push(`⚠️ ${esc(m.name.split(' ').slice(0, 2).join(' '))} — ${m.total} ta so‘rov, hali javob yo‘q`);
+  return edit(c, chatId, messageId, lines.join('\n'), periodKb('rt', period));
+}
+
+async function sendBranches(c, chatId, period, messageId) {
+  const s = await stats(c.db, period);
+  const lines = [`🏢 <b>Filiallar</b> · ${PERIOD_TEXT[period]}`, ''];
+  if (!s.branches.length) lines.push('Bu davrda so‘rov yo‘q.');
+  for (const b of s.branches) {
+    lines.push(`<b>${esc(b.branch)}</b>: ${b.total} so‘rov · ✅${b.bought} ❌${b.rejected}` + (b.open ? ` · jarayonda ${b.open}` : '') + ` · javob ${dur(b.avg_answer_min)}`);
+  }
+  return edit(c, chatId, messageId, lines.join('\n'), periodKb('br', period));
 }
 
 async function sendStaff(c, chatId) {
@@ -366,8 +585,12 @@ async function onCallback(c, q) {
   const data = q.data || '';
   const answer = (textMsg, alert = false) => tg(c, 'answerCallbackQuery', { callback_query_id: q.id, text: textMsg, show_alert: alert });
   if (!chatId) return answer();
-  const user = await linkedUser(db, chatId);
-  if (!user) { await answer('Avval /start orqali kiring', true); return; }
+  // Shaxsiy chat id = foydalanuvchi id. Guruhdagi tugmalarda ham xodim q.from orqali aniqlanadi.
+  const inGroup = q.message.chat.type !== 'private';
+  const privateId = q.from.id;
+  const user = await linkedUser(db, privateId);
+  if (!user) { await answer(inGroup ? 'Avval botga shaxsiy chatda /start orqali kiring' : 'Avval /start orqali kiring', true); return; }
+  if (inGroup && String(chatId) !== await groupId(db)) return answer();
 
   const [cmd, arg, arg2] = data.split(':');
   try {
@@ -386,16 +609,31 @@ async function onCallback(c, q) {
         const st = await getState(db, chatId);
         if (st.state !== 'new_details') return answer('Bu bosqich tugagan');
         await answer();
-        return confirmNew(c, chatId, { ...st.data, details: '' });
+        return askPhoto(c, chatId, { ...st.data, details: '' });
+      }
+      case 'np': {
+        const st = await getState(db, chatId);
+        if (st.state !== 'new_photo') return answer('Bu bosqich tugagan');
+        await answer();
+        return confirmNew(c, chatId, st.data);
       }
       case 'nc_ok': {
         const st = await getState(db, chatId);
         if (st.state !== 'new_confirm') return answer('So‘rov allaqachon yuborilgan yoki bekor qilingan', true);
-        await clearState(db, chatId);
-        const r = await createRequest(c, user, st.data);
-        await answer('Yuborildi ✅');
-        await edit(c, chatId, messageId, `✅ <b>So‘rov №${r.id} yuborildi.</b>\n${esc(r.model)} — ${esc(r.manager_name)} narx yozadi. Javob kelganda shu yerga xabar keladi.`);
-        return;
+        await setState(db, chatId, 'new_sending', st.data); // ikki marta bosilsa ikki so'rov ketmasin
+        await answer();
+        return submitNew(c, chatId, user, st.data, messageId);
+      }
+      case 'hs': { // o'xshash javob ko'rsatilgandan keyin
+        const st = await getState(db, chatId);
+        if (st.state !== 'new_similar') return answer('Bu bosqich tugagan');
+        await answer();
+        if (arg === 'ok') {
+          await clearState(db, chatId);
+          return edit(c, chatId, messageId, '👍 So‘rov yuborilmadi — yuqoridagi narxdan foydalaning.\nKerak bo‘lsa, «➕ Yangi so‘rov» orqali qayta so‘rashingiz mumkin.');
+        }
+        await setState(db, chatId, 'new_sending', st.data);
+        return submitNew(c, chatId, user, st.data, messageId, true);
       }
       case 'nc_no': {
         await clearState(db, chatId);
@@ -409,9 +647,16 @@ async function onCallback(c, q) {
         if (!r) throw new HttpError(404, 'So‘rov topilmadi');
         if (user.role !== 'cm' || r.manager_id !== user.id) throw new HttpError(403, 'Bu so‘rov sizga tegishli emas');
         if (r.status !== 'new') throw new HttpError(409, `Holat: «${STATUS_TEXT[r.status]}»`);
-        await setState(db, chatId, 'price_amount', { id: r.id });
-        await answer();
-        return send(c, chatId, `№${r.id} · <b>${esc(r.model)}</b>\nNarxni yozing (so‘mda), masalan: <code>1 250 000</code>`);
+        // Narx har doim shaxsiy chatda yoziladi (guruhdan bosilgan bo'lsa ham)
+        await setState(db, privateId, 'price_amount', { id: r.id });
+        await answer(inGroup ? 'Narxni bot bilan shaxsiy chatda yozing 👉' : undefined, inGroup);
+        return send(c, privateId, `№${r.id} · <b>${esc(r.model)}</b>\nNarxni yozing (so‘mda), masalan: <code>1 250 000</code>`);
+      }
+      case 'a': {
+        const r = await requestAction(c, user, arg, 'accept');
+        await answer('Qabul qilindi ✋ Sotuvchiga xabar berildi');
+        if (!inGroup) return edit(c, chatId, messageId, card(view(r, user), user), inline(cardButtons(view(r, user), user)));
+        return;
       }
       case 'pc': {
         const st = await getState(db, chatId);
@@ -421,28 +666,69 @@ async function onCallback(c, q) {
       }
 
       // --- sotuvchi: sotib olish / rad etish; menejer: sotib olindi ---
-      case 'b': case 'rd': case 'd': {
-        const action = { b: 'buy', rd: 'reject', d: 'purchased' }[cmd];
+      case 'b': case 'd': {
+        const action = { b: 'buy', d: 'purchased' }[cmd];
         const r = await requestAction(c, user, arg, action);
-        await answer({ buy: 'Menejerga yuborildi ✅', reject: 'Rad etildi', purchased: 'Sotuvchiga xabar berildi ✅' }[action]);
-        return edit(c, chatId, messageId, card(r, user), inline(cardButtons(r, user)));
+        await answer({ buy: 'Menejerga yuborildi ✅', purchased: 'Sotuvchiga xabar berildi ✅' }[action]);
+        if (!inGroup) return edit(c, chatId, messageId, card(view(r, user), user), inline(cardButtons(view(r, user), user)));
+        return;
       }
-      case 'r': { // rad etishdan oldin tasdiq
+      case 'r': { // «Mijoz otkaz qildi»: sababni tanlash
         await answer();
-        return tg(c, 'editMessageReplyMarkup', { chat_id: chatId, message_id: messageId,
-          reply_markup: { inline_keyboard: [[btn('❌ Ha, rad etaman', `rd:${arg}`), btn('↩️ Yo‘q', `bk:${arg}`)]] } });
+        return tg(c, 'editMessageReplyMarkup', { chat_id: chatId, message_id: messageId, reply_markup: { inline_keyboard: [
+          ...REFUSE_REASONS.map((x, i) => [btn(x, `rr:${arg}:${i}`)]),
+          [btn('✍️ Boshqa sabab', `rx:${arg}`), btn('↩️ Orqaga', `bk:${arg}`)],
+        ] } });
+      }
+      case 'rr': {
+        const reason = REFUSE_REASONS[Number(arg2)];
+        if (!reason) return answer();
+        const r = await requestAction(c, user, arg, 'reject', { reason });
+        await answer('So‘rov yopildi');
+        return edit(c, chatId, messageId, card(view(r, user), user), inline(cardButtons(view(r, user), user)));
+      }
+      case 'rx': {
+        await setState(db, chatId, 'refuse_reason', { id: Number(arg) });
+        await answer();
+        return send(c, chatId, `№${Number(arg)}: mijoz nima sababdan otkaz qildi? Qisqacha yozing.`, inline([[btn('↩️ Bekor qilish', 'x')]]));
       }
       case 'bk': {
-        const r = forUser(await getRequest(db, arg), user);
+        const r = view(await getRequest(db, arg), user);
         await answer();
         return tg(c, 'editMessageReplyMarkup', { chat_id: chatId, message_id: messageId, reply_markup: { inline_keyboard: cardButtons(r, user) } });
       }
+      case 'u': { // «Qoniqmadim»
+        const r = await getRequest(db, arg);
+        if (!r || r.seller_id !== user.id) throw new HttpError(403, 'Bu so‘rov sizga tegishli emas');
+        if (r.status !== 'priced') throw new HttpError(409, `Holat: «${STATUS_TEXT[r.status]}»`);
+        await setState(db, chatId, 'reopen_note', { id: r.id });
+        await answer();
+        return send(c, chatId, `№${r.id} · <b>${esc(r.model)}</b>\nNima qoniqtirmadi? Masalan: <i>narx qimmat, boshqa hamkor kerak, tezroq kerak</i>.\nSo‘rov menejerga qaytadi.`,
+          inline([[btn('⏭ Izohsiz qaytarish', `un:${r.id}`)]]));
+      }
+      case 'un': {
+        const st = await getState(db, chatId);
+        if (st.state !== 'reopen_note') return answer('Bu bosqich tugagan');
+        await answer();
+        return doReopen(c, chatId, user, st.data.id, '');
+      }
+      case 'w': { // muhokama: sotuvchi ↔ menejer
+        const r = await getRequest(db, arg);
+        if (!r || (r.seller_id !== user.id && r.manager_id !== user.id)) throw new HttpError(403, 'Bu so‘rov sizga tegishli emas');
+        if (!OPEN.includes(r.status)) throw new HttpError(409, 'So‘rov yopilgan');
+        await setState(db, privateId, 'chat_to', { id: r.id });
+        await answer();
+        return send(c, privateId, `💬 №${r.id} · <b>${esc(r.model)}</b>\n${user.role === 'seller' ? 'Menejerga' : 'Sotuvchiga'} xabaringizni yozing (matn, rasm yoki ovozli xabar).`,
+          inline([[btn('↩️ Bekor qilish', 'x')]]));
+      }
 
       // --- admin ---
-      case 'st':
+      case 'st': case 'rt': case 'br': {
         if (user.role !== 'admin') throw new HttpError(403, 'Faqat admin uchun');
         await answer();
-        return sendDashboard(c, chatId, ['today', '7', '30', 'all'].includes(arg) ? arg : 'today', messageId);
+        const period = ['today', '7', '30', 'all'].includes(arg) ? arg : 'today';
+        return { st: sendDashboard, rt: sendRating, br: sendBranches }[cmd](c, chatId, period, messageId);
+      }
       case 'pw': {
         if (user.role !== 'admin') throw new HttpError(403, 'Faqat admin uchun');
         const t = await one(db, 'SELECT id, name FROM users WHERE id = ?', Number(arg));
@@ -491,6 +777,7 @@ async function onCallback(c, q) {
         return edit(c, chatId, messageId, `✅ <b>${esc(cat.name)}</b> endi <b>${esc(res.manager.name)}</b> ga biriktirildi.\nYangi so‘rovlar unga boradi.`);
       }
       case 'x':
+        await clearState(db, chatId);
         await answer('Bekor qilindi');
         return edit(c, chatId, messageId, 'Bekor qilindi.');
     }

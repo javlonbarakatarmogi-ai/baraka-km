@@ -4,7 +4,7 @@
 //
 // MUHIM: vaqt ma'lumotlari (qachon yuborildi, necha daqiqada javob berildi) faqat adminga beriladi.
 
-import { handleTelegram, telegramNotify, setupTelegram, telegramStatus } from './bot.js';
+import { handleTelegram, telegramNotify, telegramGroupSync, setupTelegram, telegramStatus } from './bot.js';
 
 const NOW = "datetime('now','+5 hours')";
 const SESSION_DAYS = 30;
@@ -74,6 +74,7 @@ const MIN = (a, b) => `ROUND((julianday(${b}) - julianday(${a})) * 1440, 1)`;
 
 const REQUEST_SELECT = `
   SELECT r.*, c.name AS category, s.name AS seller_name, m.name AS manager_name,
+         ${MIN('r.created_at', 'r.accepted_at')} AS accept_min,
          ${MIN('r.created_at', 'r.priced_at')} AS answer_min,
          ${MIN('r.priced_at', 'r.decided_at')} AS decide_min,
          ${MIN('r.decided_at', 'r.purchased_at')} AS deliver_min
@@ -82,11 +83,12 @@ const REQUEST_SELECT = `
   JOIN users s ON s.id = r.seller_id
   JOIN users m ON m.id = r.manager_id`;
 
-const TIME_FIELDS = ['created_at', 'priced_at', 'decided_at', 'purchased_at', 'updated_at', 'answer_min', 'decide_min', 'deliver_min'];
+const TIME_FIELDS = ['created_at', 'priced_at', 'decided_at', 'purchased_at', 'updated_at', 'accepted_at', 'reopened_at',
+  'accept_min', 'answer_min', 'decide_min', 'deliver_min'];
 // Sotuvchi va menejerga vaqt ma'lumotlari umuman yuborilmaydi
 function forUser(req, user) {
   if (!req || user.role === 'admin') return req;
-  const copy = { ...req };
+  const copy = { ...req, accepted: !!req.accepted_at }; // vaqtsiz belgi: menejer ko'rib chiqyapti
   for (const f of TIME_FIELDS) delete copy[f];
   return copy;
 }
@@ -102,6 +104,8 @@ async function logEvent(c, requestId, userId, action) {
   await notifyFor(c, requestId, action);
 }
 
+const priceLine = (price, partner) => `${fmtMoney(price)} so‘m, ${partner}`;
+
 async function notifyFor(c, requestId, action) {
   const r = await getRequest(c.db, requestId);
   if (!r) return;
@@ -109,9 +113,13 @@ async function notifyFor(c, requestId, action) {
     created: [r.manager_id, `Yangi so‘rov №${r.id}`, `${r.model} — ${r.seller_name}, ${r.branch}`],
     priced: [r.seller_id, `Narx keldi: №${r.id}`, `${r.model}: ${fmtMoney(r.price)} so‘m, ${r.partner}`],
     buy: [r.manager_id, `Sotib olish kerak: №${r.id}`, `${r.model} — ${r.branch} uchun buyurtma bering`],
-    rejected: [r.manager_id, `Rad etildi: №${r.id}`, `${r.model} — ${r.seller_name} rad etdi`],
+    rejected: [r.manager_id, `Rad etildi: №${r.id}`, `${r.model} — ${r.seller_name} rad etdi${r.reject_reason ? `. Sabab: ${r.reject_reason}` : ''}`],
+    reopened: [r.manager_id, `Qayta so‘rov: №${r.id}`,
+      `${r.model} — sotuvchi narxdan qoniqmadi (${priceLine(r.prev_price, r.prev_partner)})${r.reopen_note ? `. ${r.reopen_note}` : ''}`],
+    accepted: [r.seller_id, `Ko‘rib chiqilmoqda: №${r.id}`, `${r.model} — ${r.manager_name} so‘rovni qabul qildi`],
     purchased: [r.seller_id, `Sotib olindi: №${r.id}`, `${r.model} — ${r.manager_name} sotib oldi`],
   }[action];
+  await telegramGroupSync(c, r, action); // KM guruhidagi mavzu va kartochka
   if (!n) return;
   const [userId, title, body] = n;
   await run(c.db, 'INSERT INTO notifications (user_id, request_id, title, body) VALUES (?, ?, ?, ?)', userId, r.id, title, body);
@@ -178,7 +186,9 @@ async function transition(c, req, user, { from, to, role, fields = {}, stamp, ac
   const sets = ['status = ?', `updated_at = ${NOW}`, `${stamp} = ${NOW}`];
   const vals = [to];
   for (const [k, v] of Object.entries(fields)) { sets.push(`${k} = ?`); vals.push(v); }
-  const r = await run(c.db, `UPDATE requests SET ${sets.join(', ')} WHERE id = ? AND status = ?`, ...vals, req.id, from);
+  // updated_at bo'yicha ham tekshiramiz: bir vaqtda ikki amal bir-birini bosib ketmasin
+  const r = await run(c.db, `UPDATE requests SET ${sets.join(', ')} WHERE id = ? AND status = ? AND updated_at = ?`,
+    ...vals, req.id, from, req.updated_at);
   if (!r.meta.changes) throw new HttpError(409, 'So‘rov holati hozirgina o‘zgardi. Sahifani yangilang');
   await logEvent(c, req.id, user.id, action);
   return forUser(await getRequest(c.db, req.id), user);
@@ -269,7 +279,7 @@ async function periodStart(db, period) {
 
 async function stats(db, period) {
   const from = await periodStart(db, period);
-  const [totals, managers, sellers] = await db.batch([
+  const [totals, managers, sellers, branches] = await db.batch([
     db.prepare(`
       SELECT COUNT(*) AS total,
              COALESCE(SUM(status = 'new'), 0) AS new,
@@ -278,7 +288,9 @@ async function stats(db, period) {
              COALESCE(SUM(status = 'done'), 0) AS done,
              COALESCE(SUM(status = 'rejected'), 0) AS rejected,
              AVG(${MIN('created_at', 'priced_at')}) AS avg_answer_min,
-             AVG(${MIN('decided_at', 'purchased_at')}) AS avg_deliver_min
+             AVG(${MIN('decided_at', 'purchased_at')}) AS avg_deliver_min,
+             AVG(${MIN('created_at', 'accepted_at')}) AS avg_accept_min,
+             COALESCE(SUM(reopen_count > 0), 0) AS reopened
       FROM requests WHERE created_at >= ?`).bind(from),
     db.prepare(`
       SELECT u.id, u.name, u.active,
@@ -293,7 +305,9 @@ async function stats(db, period) {
              COALESCE(SUM(r.status = 'rejected'), 0) AS rejected,
              COALESCE(SUM(r.status = 'new'), 0) AS waiting_price,
              COALESCE(SUM(r.status = 'buy'), 0) AS waiting_purchase,
-             MAX(CASE WHEN r.status = 'new' THEN ${MIN('r.created_at', NOW)} END) AS oldest_waiting_min
+             MAX(CASE WHEN r.status = 'new' THEN ${MIN('r.created_at', NOW)} END) AS oldest_waiting_min,
+             AVG(${MIN('r.created_at', 'r.accepted_at')}) AS avg_accept_min,
+             COALESCE(SUM(r.reopen_count > 0), 0) AS reopened
       FROM users u LEFT JOIN requests r ON r.manager_id = u.id AND r.created_at >= ?
       WHERE u.role = 'cm'
       GROUP BY u.id ORDER BY total DESC, u.name`).bind(from),
@@ -307,8 +321,16 @@ async function stats(db, period) {
       FROM users u LEFT JOIN requests r ON r.seller_id = u.id AND r.created_at >= ?
       WHERE u.role = 'seller'
       GROUP BY u.id ORDER BY total DESC, u.branch, u.name`).bind(from),
+    db.prepare(`
+      SELECT branch, COUNT(*) AS total,
+             COALESCE(SUM(status IN ('buy','done')), 0) AS bought,
+             COALESCE(SUM(status = 'rejected'), 0) AS rejected,
+             COALESCE(SUM(status IN ('new','priced')), 0) AS open,
+             AVG(${MIN('created_at', 'priced_at')}) AS avg_answer_min
+      FROM requests WHERE created_at >= ?
+      GROUP BY branch ORDER BY total DESC, branch`).bind(from),
   ]);
-  return { period, from, totals: totals.results[0], managers: managers.results, sellers: sellers.results };
+  return { period, from, totals: totals.results[0], managers: managers.results, sellers: sellers.results, branches: branches.results };
 }
 
 async function adminRequests(db, q) {
@@ -427,7 +449,7 @@ async function api(c, method, path, body, user, query) {
 
   if (method === 'POST' && path === '/api/requests') return createRequest(c, user, body);
 
-  const m = path.match(/^\/api\/requests\/(\d+)\/(price|buy|reject|purchased)$/);
+  const m = path.match(/^\/api\/requests\/(\d+)\/(price|buy|reject|purchased|reopen|accept)$/);
   if (method === 'POST' && m) return requestAction(c, user, m[1], m[2], body);
   throw new HttpError(404, 'Topilmadi');
 }
@@ -440,16 +462,17 @@ export async function createRequest(c, user, body) {
   if (!cat) throw new HttpError(400, 'Kategoriyani tanlang');
   const model = text(body.model, 200);
   if (!model) throw new HttpError(400, 'Model nomini yozing');
-  const r = await run(db, `INSERT INTO requests (seller_id, manager_id, category_id, branch, model, color, memory, details, customer)
-                           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+  const photo = text(body.photo_file_id, 300) || null;
+  const r = await run(db, `INSERT INTO requests (seller_id, manager_id, category_id, branch, model, color, memory, details, customer, photo_file_id)
+                           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     user.id, cat.manager_id, cat.id, user.branch || '—', model,
-    text(body.color, 100), text(body.memory, 100), text(body.details, 1000), text(body.customer, 200));
+    text(body.color, 100), text(body.memory, 100), text(body.details, 1000), text(body.customer, 200), photo);
   const id = r.meta.last_row_id;
   await logEvent(c, id, user.id, 'created');
   return forUser(await getRequest(db, id), user);
 }
 
-// action: price | buy | reject | purchased
+// action: price | buy | reject | purchased | reopen | accept
 export async function requestAction(c, user, id, action, body = {}) {
   const req = await getRequest(c.db, id);
   if (!req) throw new HttpError(404, 'So‘rov topilmadi');
@@ -466,8 +489,22 @@ export async function requestAction(c, user, id, action, body = {}) {
     }
     case 'buy':
       return transition(c, req, user, { from: 'priced', to: 'buy', role: 'seller', action: 'buy', stamp: 'decided_at' });
-    case 'reject':
-      return transition(c, req, user, { from: 'priced', to: 'rejected', role: 'seller', action: 'rejected', stamp: 'decided_at' });
+    case 'reject': // narx kelgach rad etish yoki narx kutilayotganda «Mijoz otkaz qildi»
+      return transition(c, req, user, {
+        from: req.status === 'new' ? 'new' : 'priced', to: 'rejected', role: 'seller', action: 'rejected', stamp: 'decided_at',
+        fields: { reject_reason: text(body.reason, 300) || null },
+      });
+    case 'reopen': // «Qoniqmadim»: narx menejerga qaytadi, oldingi narx saqlanadi
+      return transition(c, req, user, {
+        from: 'priced', to: 'new', role: 'seller', action: 'reopened', stamp: 'reopened_at',
+        fields: {
+          prev_price: req.price, prev_partner: req.partner, price: null, partner: null, cm_comment: null, priced_at: null,
+          accepted_at: null, reopen_count: (req.reopen_count || 0) + 1, reopen_note: text(body.note, 500) || null,
+        },
+      });
+    case 'accept': // menejer «✋ Qabul qildim»: holat o'zgarmaydi, faqat vaqt yoziladi
+      if (req.accepted_at) throw new HttpError(409, 'So‘rov allaqachon qabul qilingan');
+      return transition(c, req, user, { from: 'new', to: 'new', role: 'cm', action: 'accepted', stamp: 'accepted_at' });
     case 'purchased':
       return transition(c, req, user, { from: 'buy', to: 'done', role: 'cm', action: 'purchased', stamp: 'purchased_at' });
   }
@@ -551,3 +588,33 @@ export default {
 
 // Telegram bot (bot.js) uchun umumiy yordamchilar
 export { HttpError, all, one, run, text, getRequest, forUser, stats, adminRequests, adminUsers, myRequests, STATUS_TEXT, fmtMoney };
+
+// ---------- O'xshash so'rovlar (oxirgi N kunda shu kategoriyada narx berilganlari) ----------
+const SIMILAR_DAYS = 60;
+const SIMILAR_MIN = 0.6;
+// Model nomini so'zlarga ajratish: "Samsung 55\" QLED Q80" → ["samsung","55","qled","q80"]
+export function tokens(s) {
+  return String(s || '').toLowerCase().replace(/[ʻʼ'‘’`]/g, '').split(/[^a-z0-9а-яёўқғҳ]+/i).filter(Boolean);
+}
+// O'xshashlik 0..1: umumiy so'zlar / qisqaroq nomdagi so'zlar soni (raqamlar mos kelishi shart)
+export function similarity(a, b) {
+  const ta = new Set(tokens(a)), tb = new Set(tokens(b));
+  if (!ta.size || !tb.size) return 0;
+  // O'lcham/xotira kabi sof raqamlar ("55", "128") farq qilsa — bu boshqa mahsulot (55" va 65" televizor bir xil emas)
+  const numsA = [...ta].filter((t) => /^\d+$/.test(t)), numsB = [...tb].filter((t) => /^\d+$/.test(t));
+  if (numsA.length && numsB.length && (numsA.some((t) => !tb.has(t)) || numsB.some((t) => !ta.has(t)))) return 0;
+  let common = 0;
+  for (const t of ta) if (tb.has(t)) common++;
+  return common / Math.min(ta.size, tb.size);
+}
+export async function similarAnswers(db, categoryId, model, limit = 3) {
+  const rows = await all(db, `${REQUEST_SELECT}
+    WHERE r.category_id = ? AND r.price IS NOT NULL AND r.priced_at >= datetime('now','+5 hours','-${SIMILAR_DAYS} days')
+    ORDER BY r.priced_at DESC LIMIT 300`, Number(categoryId));
+  return rows.map((r) => ({ ...r, score: similarity(model, r.model) }))
+    .filter((r) => r.score >= SIMILAR_MIN)
+    .sort((a, b) => b.score - a.score || (a.priced_at < b.priced_at ? 1 : -1))
+    .slice(0, limit)
+    .map((r) => ({ id: r.id, model: r.model, price: r.price, partner: r.partner, cm_comment: r.cm_comment,
+      manager_name: r.manager_name, days_ago: Math.floor((Date.now() + 5 * 3600e3 - Date.parse(r.priced_at.replace(' ', 'T') + 'Z')) / 86400e3) }));
+}

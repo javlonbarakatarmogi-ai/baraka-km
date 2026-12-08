@@ -83,6 +83,29 @@ Saytdagi hamma narsa Telegram botda ham ishlaydi (kod: `cloudflare/src/bot.js`, 
 - **Admin:** 📊 Dashbord (bugun/7/30 kun/hammasi), 🧾 So'nggi so'rovlar (vaqtlar bilan), 👥 Xodimlar
   (qo'shish, yangi parol), 🏷 Kategoriyalar (mas'ul menejerni almashtirish).
 - Har bir bildirishnoma botga ham tugmalari bilan keladi — saytdan qilingan amallar uchun ham. Vaqt faqat adminga ko'rinadi.
+- **Rasm:** yangi so'rovda mahsulot rasmini yuborish mumkin (ixtiyoriy) — menejerga rasm bilan boradi.
+- **60 kunlik o'xshash javob:** sotuvchi «Yuborish»ni bosganda, shu kategoriyada oxirgi 60 kunda o'xshash mahsulotga narx
+  berilgan bo'lsa, o'sha narx ko'rsatiladi: «✅ Yetarli» (so'rov ketmaydi) yoki «😕 Qoniqmadim» (menejerga yuboriladi).
+  O'lcham/xotira raqamlari farq qilsa (55" va 65"), o'xshash hisoblanmaydi.
+- **✋ Qabul qildim:** menejer so'rovni ko'ra boshlaganini bildiradi; sotuvchiga «Ko'rib chiqilmoqda» xabari boradi,
+  adminga qabul qilish vaqti ko'rinadi.
+- **🔁 Qoniqmadim:** narx kelgach sotuvchi qoniqmasa, izoh bilan so'rov menejerga qaytadi (oldingi narx saqlanadi).
+- **🙅 Mijoz otkaz qildi:** narx kutilayotganda ham, narx kelgach ham; sabab tanlanadi yoki yoziladi, menejerga boradi.
+- **💬 Muhokama:** kartochkadagi «Menejerga yozish / Sotuvchiga yozish» — matn, rasm, ovozli xabar qarama-qarshi tomonga yetkaziladi.
+- **Admin dashbordi:** 🏆 KM reytingi (o'rtacha javob vaqti bo'yicha, qabul vaqti, 🔁 qaytarilganlar) va 🏢 filiallar kesimi.
+
+### KM guruhi (ixtiyoriy)
+Har so'rov guruhda alohida mavzu (topic) bo'ladi: kartochka, rasm, holat o'zgarishlari, yopilganda mavzu yopiladi.
+Mavzuga menejer yozgan xabar sotuvchiga yetkaziladi, sotuvchining «Menejerga yozish» xabari mavzuga tushadi.
+1. Telegram'da guruh oching, sozlamalardan **Topics** (Mavzular) ni yoqing.
+2. Botni guruhga qo'shing va **admin** qiling («Manage topics» huquqi bilan).
+3. Menejerlarni guruhga qo'shing (ular botga shaxsiy chatda kirgan bo'lishi kerak — tugmalar shu orqali taniladi).
+4. Bosh admin guruhda `/ulash` yozadi. Uzish: `/uzish`.
+Guruh ulanmagan bo'lsa ham hammasi ishlaydi: muhokama menejerning shaxsiy chatiga boradi.
+
+### Testlar
+`sh cloudflare/test/run.sh` — botni soxta Telegram server va mahalliy baza bilan to'liq sinaydi (haqiqiy Telegram kerak emas).
+Har o'zgarishdan keyin ishga tushiring.
 - Admin xodimga yangi parol bersa yoki uni faolsizlantirsa, xodim botdan ham chiqariladi.
 
 Ulash (bir marta): @BotFather → /newbot → tokenni oling →
@@ -110,3 +133,4 @@ Ma'lumotlar `km.db` (SQLite) faylida saqlanadi. Bu faylni o'chirsangiz, barcha s
 
 ## Hozircha yo'q (keyingi bosqich)
 - Hisobotni Excelga yuklab olish
+- Filiallar qoldig'i hisobotini yuklash va boshqa filialdagi tovarni ko'rsatish (qoldiq faylining haqiqiy namunasi kerak)
