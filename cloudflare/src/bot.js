@@ -885,13 +885,27 @@ export async function setupTelegram(c, origin) {
   return { bot: me.result.username, webhook: hook?.ok === true, description: hook?.description };
 }
 
-// Har 10 daqiqada (cron): Telegram webhook holatini logga yozish — bot xabar olmay qolsa, sababi loglarda ko'rinadi
+// Har 10 daqiqada (cron): Telegram webhook holatini tekshirish. Webhook o'chib qolgan yoki boshqa manzilga
+// o'tib qolgan bo'lsa, qayta o'rnatiladi (kutib turgan xabarlar saqlanadi). Natija settings.tg_health ga yoziladi.
 export async function telegramHealth(c) {
-  if (!c.env.TG_BOT_TOKEN) return;
+  if (!c.env.TG_BOT_TOKEN || !c.env.TG_WEBHOOK_SECRET || !c.env.PUBLIC_ORIGIN) return;
+  const want = `${c.env.PUBLIC_ORIGIN}/telegram/webhook`;
   const info = await tg(c, 'getWebhookInfo', {});
   const r = info?.result || {};
-  console.log(JSON.stringify({ msg: 'telegram health', ok: !!info?.ok, url: r.url || '', pending: r.pending_update_count,
-    last_error: r.last_error_message || null, last_error_date: r.last_error_date || null, allowed_updates: r.allowed_updates || null }));
+  let fixed = null;
+  if (info?.ok && r.url !== want) {
+    const hook = await tg(c, 'setWebhook', { url: want, secret_token: c.env.TG_WEBHOOK_SECRET,
+      allowed_updates: ['message', 'callback_query'] });
+    fixed = { from: r.url || '', ok: hook?.ok === true, description: hook?.description || null };
+  }
+  const health = { at: new Date().toISOString(), ok: !!info?.ok, error: info?.ok ? null : (info?.description || 'javob yo‘q'),
+    url: r.url || '', pending: r.pending_update_count, last_error: r.last_error_message || null,
+    last_error_at: r.last_error_date ? new Date(r.last_error_date * 1000).toISOString() : null, fixed };
+  console.log(JSON.stringify({ msg: 'telegram health', ...health }));
+  await run(c.db, `INSERT INTO settings (key, value) VALUES ('tg_health', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value`,
+    JSON.stringify(health));
+  if (fixed) await run(c.db, `INSERT INTO settings (key, value) VALUES ('tg_webhook_fixed', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value`,
+    JSON.stringify({ at: health.at, ...fixed }));
 }
 
 // Admin: webhook holati (oxirgi xato, kutib turgan update'lar) — nosozlikni topish uchun

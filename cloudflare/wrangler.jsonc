@@ -11,7 +11,8 @@
     { "binding": "DB", "database_name": "baraka-km" }
   ],
   "vars": {
-    "PUSH_CONTACT": "mailto:admin@baraka.uz"
+    "PUSH_CONTACT": "mailto:admin@baraka.uz",
+    "PUBLIC_ORIGIN": "https://baraka-km.baraka-dev.workers.dev"
   },
   // Har 10 daqiqada Telegram bot holati logga yoziladi (bot.js → telegramHealth)
   "triggers": { "crons": ["*/10 * * * *"] },

@@ -31,6 +31,7 @@ start() {
   echo $! > "$R/mock.pid"
   $WR dev --local --persist-to "$STATE" --port 8787 --ip 127.0.0.1 \
     --var TG_API_BASE:http://127.0.0.1:8999 --var TG_BOT_TOKEN:testtoken --var TG_WEBHOOK_SECRET:testsecret \
+    --var PUBLIC_ORIGIN:https://example.test --test-scheduled \
     > "$R/dev.out" 2>&1 &
   echo $! > "$R/dev.pid"
   i=0
@@ -44,7 +45,7 @@ start() {
 mkdir -p "$R"
 rm -rf "$R"/state-*
 fail=0
-for t in t_base t_new; do
+for t in t_base t_new t_health; do
   echo "=== $t"
   start
   node "$T/$t.mjs" || fail=1

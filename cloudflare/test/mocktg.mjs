@@ -15,6 +15,7 @@ http.createServer((req, res) => {
     const result = method === 'getMe' ? { id: 999, is_bot: true, username: 'test_bot' }
       : method === 'getChat' ? ([-100555, '-100555', '@baraka_km'].includes(payload.chat_id) ? channel : null)
       : method === 'getChatMember' ? { status: 'administrator', can_post_messages: true }
+      : method === 'getWebhookInfo' ? { url: '', pending_update_count: 3, last_error_message: 'Webhook was deleted' }
       : method === 'getFile' ? { file_path: 'photos/x.jpg' }
       : { message_id: ++mid, chat: { id: payload.chat_id } };
     if (method === 'getChat' && !result) {
