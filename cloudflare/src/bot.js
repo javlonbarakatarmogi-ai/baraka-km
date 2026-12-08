@@ -339,13 +339,20 @@ async function bindChannel(c, chatId, msg) {
   }
   await clearState(c.db, chatId);
   const linked = ch.result.linked_chat_id;
+  const prev = await channelId(c.db);
+  // Boshqa kanalga o'tilsa — eski postlar bog'lanishi uziladi, ochiq so'rovlar yangi kanalga qayta joylanadi
+  if (prev !== String(ch.result.id)) await run(c.db, 'UPDATE requests SET tg_group_msg_id = NULL, tg_thread_id = NULL');
   await c.db.batch([
     c.db.prepare(`INSERT INTO settings (key, value) VALUES ('km_channel', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value`).bind(String(ch.result.id)),
     linked
       ? c.db.prepare(`INSERT INTO settings (key, value) VALUES ('km_discussion', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value`).bind(String(linked))
       : c.db.prepare("DELETE FROM settings WHERE key = 'km_discussion'"),
   ]);
+  // Hali kanalga tushmagan ochiq so'rovlar (eskidan birinchi) kanalga joylanadi
+  const open = await all(c.db, `SELECT id FROM requests WHERE status IN ('new','priced','buy') AND tg_group_msg_id IS NULL ORDER BY id LIMIT 20`);
+  for (const { id } of open) await telegramGroupSync(c, await getRequest(c.db, id), 'created');
   return send(c, chatId, `✅ <b>${esc(ch.result.title)}</b> kanali ulandi. Yangi so‘rovlar endi kanalga tushadi.\n` +
+    (open.length ? `📤 Ochiq ${open.length} ta so‘rov kanalga joylandi.\n` : '') +
     (linked ? '💬 Izohlar ulangan. Bot muhokama guruhida ham admin bo‘lishi kerak — aks holda izohlarni o‘qiy olmaydi.'
       : '⚠️ Kanalga muhokama guruhi ulanmagan: post ostida izoh yozib bo‘lmaydi. Kanal sozlamalari → Discussion → guruh ulang, keyin «📣 KM kanali» → «Qayta ulash».'));
 }
