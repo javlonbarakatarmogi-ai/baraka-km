@@ -21,6 +21,15 @@ import {
 } from './worker.js';
 
 // ---------- Telegram API ----------
+// Nosozlikni topish uchun: oxirgi update va oxirgi xato settings jadvaliga yoziladi (loglar kechikadi)
+async function diag(c, key, value) {
+  try {
+    if (!c.db) return;
+    await c.db.prepare('INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value')
+      .bind(key, JSON.stringify({ at: new Date().toISOString(), ...value })).run();
+  } catch {}
+}
+
 async function tg(c, method, payload) {
   const token = c.env.TG_BOT_TOKEN;
   if (!token) return null;
@@ -32,10 +41,12 @@ async function tg(c, method, payload) {
     const data = await res.json();
     if (!data.ok && !/message is not modified/.test(data.description || '')) {
       console.error(JSON.stringify({ msg: 'telegram error', method, description: data.description }));
+      await diag(c, 'tg_last_error', { method, description: data.description || null, error_code: data.error_code || null });
     }
     return data;
   } catch (err) {
     console.error(JSON.stringify({ msg: 'telegram fetch error', method, error: String(err) }));
+    await diag(c, 'tg_last_error', { method, fetch_error: String(err) });
     return null;
   }
 }
@@ -243,16 +254,22 @@ export async function handleTelegram(c) {
   const enc = new TextEncoder();
   const a = enc.encode(got), b = enc.encode(secret || '');
   if (!secret || a.byteLength !== b.byteLength || !crypto.subtle.timingSafeEqual(a, b)) {
+    await diag(c, 'tg_last_forbidden', { has_secret: !!secret, got_len: got.length });
     return new Response('forbidden', { status: 403 });
   }
   let update;
   try { update = await c.request.json(); } catch { return new Response('ok'); }
+  const m = update.message || update.callback_query?.message;
+  await diag(c, 'tg_last_update', { id: update.update_id, chat: m?.chat?.id ?? null, chat_type: m?.chat?.type ?? null,
+    kind: update.message ? 'message' : update.callback_query ? 'callback' : Object.keys(update).join(','),
+    text: (update.message?.text || update.callback_query?.data || '').slice(0, 40) });
   try {
     if (update.message) await onMessage(c, update.message);
     else if (update.callback_query) await onCallback(c, update.callback_query);
   } catch (err) {
     // Telegramga doim 200 qaytaramiz, aks holda u xabarni qayta-qayta yuboradi
     console.error(JSON.stringify({ msg: 'bot error', error: String(err?.stack || err) }));
+    await diag(c, 'tg_last_bot_error', { error: String(err?.stack || err).slice(0, 1500) });
   }
   return new Response('ok');
 }
