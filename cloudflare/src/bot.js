@@ -908,6 +908,7 @@ export async function telegramHealth(c) {
   if (!c.env.TG_BOT_TOKEN || !c.env.TG_WEBHOOK_SECRET || !c.env.PUBLIC_ORIGIN) return;
   const want = `${c.env.PUBLIC_ORIGIN}/telegram/webhook`;
   const info = await tg(c, 'getWebhookInfo', {});
+  const me = await tg(c, 'getMe', {});
   const r = info?.result || {};
   let fixed = null;
   if (info?.ok && r.url !== want) {
@@ -915,7 +916,7 @@ export async function telegramHealth(c) {
       allowed_updates: ['message', 'callback_query'] });
     fixed = { from: r.url || '', ok: hook?.ok === true, description: hook?.description || null };
   }
-  const health = { at: new Date().toISOString(), ok: !!info?.ok, error: info?.ok ? null : (info?.description || 'javob yo‘q'),
+  const health = { at: new Date().toISOString(), bot: me?.result ? `@${me.result.username} (${me.result.id})` : null, ok: !!info?.ok, error: info?.ok ? null : (info?.description || 'javob yo‘q'),
     url: r.url || '', pending: r.pending_update_count, last_error: r.last_error_message || null,
     last_error_at: r.last_error_date ? new Date(r.last_error_date * 1000).toISOString() : null, fixed };
   console.log(JSON.stringify({ msg: 'telegram health', ...health }));
