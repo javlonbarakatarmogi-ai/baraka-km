@@ -129,7 +129,7 @@ async function notifyFor(c, requestId, action) {
   const skipTelegram = sync?.posted && userId === r.manager_id;
   await run(c.db, 'INSERT INTO notifications (user_id, request_id, title, body) VALUES (?, ?, ?, ?)', userId, r.id, title, body);
   await sendPush(c, userId);
-  if (sync?.thread) { if (!skipTelegram) await telegramPing(c, userId, title, body, sync.link, r.id); }
+  if (sync?.thread) { if (!skipTelegram) await telegramPing(c, userId, title, body, sync.link, r.id, action); }
   else if (!skipTelegram) await telegramNotify(c, userId, r, action, title, body); // Telegram botga ham (tugmalar bilan)
 }
 

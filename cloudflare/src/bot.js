@@ -137,6 +137,8 @@ function cardButtons(r, user) {
     if (OPEN.includes(r.status)) rows.push([btn('💬 Sotuvchiga yozish', `w:${r.id}`)]);
   }
   if (user.role === 'seller' && r.seller_id === user.id) {
+    // Izohlar ulangan bo'lsa narx kelganda 4 tugma faqat sotuvchining botida (izohda menejer ham ko'radi)
+    if (r.status === 'priced' && hasThread(r)) return sellerThreadButtons(r);
     if (r.status === 'priced') {
       rows.push([btn('✅ Sotib olish', `b:${r.id}`), btn('🔁 Qoniqmadim', `u:${r.id}`)]);
       rows.push([btn('🙅 Mijoz otkaz qildi', `r:${r.id}`)]);
@@ -222,7 +224,7 @@ async function statusComment(c, r, action) {
   const sel = () => mention(c.db, r.seller_id, r.seller_name);
   switch (action) {
     case 'accepted': return [`✋ ${esc(r.manager_name)} qabul qildi. Muhokama — shu izohlarda.`];
-    case 'priced': return [`💵 ${await sel()}, narx keldi:\n\n${card(view(r, SELLER_VIEW), SELLER_VIEW)}`, sellerThreadButtons(r)];
+    case 'priced': return [`💵 ${await sel()}, narx keldi:\n\n${card(view(r, SELLER_VIEW), SELLER_VIEW)}\n\n<i>Sotib olish / otkaz tugmalari sotuvchiga botda yuborildi.</i>`];
     case 'buy': return [`🛒 ${esc(r.seller_name)} sotib olishni so‘radi. ${await mgr()}, tasdiqlang:`, [[buyButton(r, false)]]];
     case 'confirmed': return [`✅ ${esc(r.manager_name)} tasdiqladi — mahsulot <b>sotib olish jarayonida</b>. ${await sel()}`];
     case 'purchased': return [`📦 Sotib olindi. So‘rov yopildi. ${await sel()}`];
@@ -355,14 +357,21 @@ export async function telegramGroupSync(c, r, action) {
 }
 
 // Izohlar ulangan bo'lsa: botda muhokama yo'q — faqat qisqa eslatma va izohga havola
-export async function telegramPing(c, userId, title, body, link, requestId) {
+// Narx kelganda sotuvchiga botda to'liq kartochka + 4 tugma (Sotib olish, Qoniqmadim, Mijoz otkaz qildi, Menejerga yozish)
+export async function telegramPing(c, userId, title, body, link, requestId, action) {
   if (!c.env.TG_BOT_TOKEN) return;
   const r = requestId && await getRequest(c.db, requestId);
-  const join = r && userId === r.seller_id ? await joinButton(c, r, userId) : null;
-  const rows = [join && [join], link && [{ text: '💬 Izohda ochish', url: link }]].filter(Boolean);
+  const isSeller = r && userId === r.seller_id;
+  const join = isSeller ? await joinButton(c, r, userId) : null;
+  const priced = isSeller && action === 'priced' && r.status === 'priced';
+  const rows = [...(priced ? sellerThreadButtons(r) : []), join && [join], link && [{ text: '💬 Izohda ochish', url: link }]].filter(Boolean);
   const kb = rows.length ? inline(rows) : {};
-  for (const row of await all(c.db, 'SELECT l.chat_id FROM tg_links l JOIN users u ON u.id = l.user_id WHERE l.user_id = ? AND u.active = 1', userId)) {
-    c.ctx.waitUntil(send(c, row.chat_id, `🔔 <b>${esc(title)}</b>\n${esc(body)}\n\n<i>Yozishmalar kanaldagi post izohlarida.</i>`, kb));
+  for (const row of await all(c.db, 'SELECT l.chat_id, u.* FROM tg_links l JOIN users u ON u.id = l.user_id WHERE l.user_id = ? AND u.active = 1', userId)) {
+    const user = { ...row, id: userId };
+    const html = priced
+      ? `🔔 <b>${esc(title)}</b>\n\n${card(view(r, user), user)}\n\n<i>Kerakli tugmani bosing. Yozishmalar kanaldagi post izohlarida.</i>`
+      : `🔔 <b>${esc(title)}</b>\n${esc(body)}\n\n<i>Yozishmalar kanaldagi post izohlarida.</i>`;
+    c.ctx.waitUntil(send(c, row.chat_id, html, kb));
   }
 }
 
@@ -514,6 +523,21 @@ const dropKeyboard = (c, chatId, messageId) => messageId
   ? tg(c, 'editMessageReplyMarkup', { chat_id: chatId, message_id: messageId, reply_markup: { inline_keyboard: [] } }) : null;
 
 // Izohda savol berish: so'rovchi shu izohga javob yozadi (holat xodimning Telegram id siga bog'lanadi)
+// Sotuvchi menejerga yozadi: izohda savol (qayta bosilsa takrorlanmaydi); botdan bosilgan bo'lsa — o'sha izohga havola
+async function sellerNote(c, q, r, user, privateId, inGroup, answer) {
+  const prev = await getState(c.db, privateId);
+  let promptId = prev.state === 'g_note' && prev.data.id === r.id ? prev.data.prompt : null;
+  if (!promptId) {
+    const sent = await askInThread(c, r, privateId, 'g_note', `✍️ ${await mention(c.db, user.id, user.name)}, menejerga xabaringizni shu izohga javob qilib yozing.`);
+    promptId = sent?.result?.message_id;
+  }
+  if (inGroup) return answer();
+  await answer('Izohga o‘ting 👇');
+  const join = await joinButton(c, r, user.id);
+  return send(c, privateId, `✍️ №${r.id}: menejerga xabarni post izohida yozing — tugmani bosing.`,
+    inline([join && [join], [{ text: '✍️ Izohga yozish ↗', url: groupLink(r, promptId) }]].filter(Boolean)));
+}
+
 async function askInThread(c, r, userTgId, state, html, data = {}, extra = {}) {
   const sent = await comment(c, r, html, extra);
   await setState(c.db, userTgId, state, { id: r.id, g: r.tg_discussion_id, root: r.tg_thread_id, prompt: sent?.result?.message_id ?? null, ...data });
@@ -1212,18 +1236,23 @@ async function onCallback(c, q) {
         }
         return doReopen(c, privateId, user, st.data.id, '');
       }
-      case 'wm': { // sotuvchi izohda: «Menejerga yozish»
+      case 'wm': { // sotuvchi: «Menejerga yozish» — xabar post izohida yoziladi (botda emas)
         const r = await getRequest(db, arg);
         if (!r || r.seller_id !== user.id) throw new HttpError(403, 'Bu so‘rov sizga tegishli emas');
         if (!OPEN.includes(r.status)) throw new HttpError(409, 'So‘rov yopilgan');
-        await answer();
-        return askInThread(c, r, privateId, 'g_note', `✍️ ${await mention(db, user.id, user.name)}, menejerga xabaringizni shu izohga javob qilib yozing.`);
+        if (!hasThread(r)) { // izohlar ulanmagan — eski usul: bot orqali
+          await setState(db, privateId, 'chat_to', { id: r.id });
+          await answer();
+          return send(c, privateId, `💬 №${r.id} · <b>${esc(r.model)}</b>\nMenejerga xabaringizni yozing (matn, rasm yoki ovozli xabar).`, inline([[btn('↩️ Bekor qilish', 'x')]]));
+        }
+        return sellerNote(c, q, r, user, privateId, inGroup, answer);
       }
       case 'w': { // muhokama: sotuvchi ↔ menejer (izohlar ulanmagan bo'lsa — bot orqali)
         const r = await getRequest(db, arg);
         if (!r || (r.seller_id !== user.id && r.manager_id !== user.id)) throw new HttpError(403, 'Bu so‘rov sizga tegishli emas');
         if (!OPEN.includes(r.status)) throw new HttpError(409, 'So‘rov yopilgan');
         if (hasThread(r)) {
+          if (r.seller_id === user.id) return sellerNote(c, q, r, user, privateId, inGroup, answer);
           await answer();
           return send(c, privateId, `💬 №${r.id} bo‘yicha yozishmalar kanaldagi post izohlarida.`, inline([[{ text: '💬 Izohda ochish', url: postLink(r) }]]));
         }
