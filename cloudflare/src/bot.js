@@ -239,6 +239,37 @@ async function mention(db, userId, name) {
   return l ? `<a href="tg://user?id=${l.chat_id}">${esc(name)}</a>` : `<b>${esc(name)}</b>`;
 }
 const hasThread = (r) => !!(r?.tg_discussion_id && r?.tg_thread_id);
+
+// Tugma bosilganda izohlar oynasini ochish. Telegram ochib bera olmasa (mijoz ilovasi qo'llamasa) —
+// kanal postidagi tugma havolaga aylanadi: ikkinchi bosishda izohga o'tadi, «orqaga» — kanalga qaytadi.
+async function goToThread(c, q, r, link, cmd, chatId, messageId) {
+  const opened = link && await tg(c, 'answerCallbackQuery', { callback_query_id: q.id, url: link });
+  if (opened?.ok) return;
+  await tg(c, 'answerCallbackQuery', { callback_query_id: q.id, text: 'Izohga yozing 👇 («✍️ … izohga» tugmasi)' });
+  if (!link || String(chatId) !== String(r.tg_channel_id)) return;
+  const go = { text: cmd === 'p' ? '✍️ Narxni izohga yozish ↗' : '✍️ Sababni izohga yozish ↗', url: link };
+  const other = cmd === 'p' ? btn('🚫 Rad etish', `dc:${r.id}`) : (r.accepted_at ? btn('💰 Narx berish', `p:${r.id}`) : btn('✋ Qabul qildim', `a:${r.id}`));
+  const rows = cmd === 'p' ? [[go, other]] : [[other, go]];
+  return tg(c, 'editMessageReplyMarkup', { chat_id: chatId, message_id: messageId, reply_markup: { inline_keyboard: rows } });
+}
+
+// Sotuvchi kanalga a'zo bo'lmasa — izohlarni ko'ra olmaydi: kanalga qo'shilish havolasi
+async function joinButton(c, r, userId) {
+  if (!r?.tg_channel_id) return null;
+  const l = await one(c.db, 'SELECT chat_id FROM tg_links WHERE user_id = ? AND chat_id > 0 LIMIT 1', userId);
+  if (!l) return null;
+  const m = await tg(c, 'getChatMember', { chat_id: r.tg_channel_id, user_id: Number(l.chat_id) });
+  if (m?.ok && ['creator', 'administrator', 'member', 'restricted'].includes(m.result.status)) return null;
+  const key = `km_invite:${r.tg_channel_id}`;
+  let link = await setting(c.db, key);
+  if (!link) {
+    const x = await tg(c, 'exportChatInviteLink', { chat_id: r.tg_channel_id });
+    if (!x?.ok || !x.result) return null;
+    link = x.result;
+    await run(c.db, 'INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value', key, link);
+  }
+  return { text: '➕ Kanalga qo‘shilish (izohlarni ko‘rish uchun)', url: link };
+}
 // Kanal postiga (izohga) havola: t.me/c/<kanal>/<post>?comment=<izoh>
 function postLink(r, commentId) {
   if (!r?.tg_channel_id || !r.tg_group_msg_id) return null;
@@ -318,9 +349,12 @@ export async function telegramGroupSync(c, r, action) {
 }
 
 // Izohlar ulangan bo'lsa: botda muhokama yo'q — faqat qisqa eslatma va izohga havola
-export async function telegramPing(c, userId, title, body, link) {
+export async function telegramPing(c, userId, title, body, link, requestId) {
   if (!c.env.TG_BOT_TOKEN) return;
-  const kb = link ? inline([[{ text: '💬 Izohda ochish', url: link }]]) : {};
+  const r = requestId && await getRequest(c.db, requestId);
+  const join = r && userId === r.seller_id ? await joinButton(c, r, userId) : null;
+  const rows = [join && [join], link && [{ text: '💬 Izohda ochish', url: link }]].filter(Boolean);
+  const kb = rows.length ? inline(rows) : {};
   for (const row of await all(c.db, 'SELECT l.chat_id FROM tg_links l JOIN users u ON u.id = l.user_id WHERE l.user_id = ? AND u.active = 1', userId)) {
     c.ctx.waitUntil(send(c, row.chat_id, `🔔 <b>${esc(title)}</b>\n${esc(body)}\n\n<i>Yozishmalar kanaldagi post izohlarida.</i>`, kb));
   }
@@ -408,7 +442,9 @@ async function onGroupMessage(c, msg) {
   if (!st.state?.startsWith('g_') || String(st.data.g) !== did) return;
   const root = msg.message_thread_id || msg.reply_to_message?.message_thread_id;
   const replyTo = msg.reply_to_message?.message_id;
-  if (Number(root) !== Number(st.data.root) && Number(replyTo) !== Number(st.data.root) && Number(replyTo) !== Number(st.data.prompt)) return;
+  // Guruhning o'zida (izoh zanjirisiz) yozilgan javob ham qabul qilinadi; boshqa postning zanjiridagi xabar — yo'q
+  const inThisThread = [root, replyTo].some((x) => x && [st.data.root, st.data.prompt].map(Number).includes(Number(x)));
+  if ((root || replyTo) && !inThisThread) return;
   return threadInput(c, user, st, msg);
 }
 const isKmDiscussion = async (db, chatId) => !!(await one(db, 'SELECT 1 FROM km_channels WHERE discussion_id = ?', String(chatId)));
@@ -767,7 +803,11 @@ async function submitNew(c, chatId, user, data, messageId, skipHistory = false) 
   }
   await clearState(c.db, chatId);
   const r = await createRequest(c, user, data);
-  return edit(c, chatId, messageId, `✅ <b>So‘rov №${r.id} yuborildi.</b>\n${esc(r.model)} — ${esc(r.manager_name)} narx yozadi. Javob kelganda shu yerga xabar keladi.\nKuzatish: «⏳ Kutilmoqda».`);
+  const full = await getRequest(c.db, r.id);
+  const join = await joinButton(c, full, user.id);
+  return edit(c, chatId, messageId, `✅ <b>So‘rov №${r.id} yuborildi.</b>\n${esc(r.model)} — ${esc(r.manager_name)} narx yozadi. Javob kelganda shu yerga xabar keladi.\nKuzatish: «⏳ Kutilmoqda».`
+    + (join ? `\n\n⚠️ Menejer bilan yozishma «${esc((await one(c.db, 'SELECT title FROM km_channels WHERE chat_id = ?', full.tg_channel_id))?.title || 'buyurtmalar')}» kanalidagi post izohlarida bo‘ladi. Ko‘rish uchun kanalga qo‘shiling 👇` : ''),
+    join ? inline([[join]]) : {});
 }
 
 // Mijoz otkazi va «Qoniqmadim»
@@ -1044,19 +1084,24 @@ async function onCallback(c, q) {
         if (!r) throw new HttpError(404, 'So‘rov topilmadi');
         if (user.role !== 'cm' || r.manager_id !== user.id) throw new HttpError(403, 'Bu so‘rov sizga tegishli emas');
         if (r.status !== 'new') throw new HttpError(409, `Holat: «${STATUS_TEXT[r.status]}»`);
-        const who = await mention(db, user.id, user.name);
-        if (cmd === 'p') {
-          if (hasThread(r)) {
-            await askInThread(c, r, privateId, 'g_price', `💰 ${who}, narxni shu izohga javob qilib yozing (so‘mda), masalan: <code>1 250 000</code>`);
-            return answer('Narxni post izohiga yozing 👇');
+        if (hasThread(r)) {
+          const state = cmd === 'p' ? 'g_price' : 'g_decline';
+          // Qayta bosilsa — yangi savol yozilmaydi, o'sha izohga olib boriladi
+          const prev = await getState(db, privateId);
+          let promptId = prev.state === state && prev.data.id === r.id ? prev.data.prompt : null;
+          if (!promptId) {
+            const who = await mention(db, user.id, user.name);
+            const sent = await askInThread(c, r, privateId, state, cmd === 'p'
+              ? `💰 ${who}, narxni shu izohga javob qilib yozing (so‘mda), masalan: <code>1 250 000</code>`
+              : `🚫 ${who}, nima sababdan rad etyapsiz? Shu izohga javob qilib yozing.`);
+            promptId = sent?.result?.message_id;
           }
+          return goToThread(c, q, r, postLink(r, promptId), cmd, chatId, messageId);
+        }
+        if (cmd === 'p') {
           await setState(db, privateId, 'price_amount', { id: r.id });
           await answer(inGroup ? 'Narxni bot bilan shaxsiy chatda yozing 👉' : undefined, inGroup);
           return send(c, privateId, `№${r.id} · <b>${esc(r.model)}</b>\nNarxni yozing (so‘mda), masalan: <code>1 250 000</code>`);
-        }
-        if (hasThread(r)) {
-          await askInThread(c, r, privateId, 'g_decline', `🚫 ${who}, nima sababdan rad etyapsiz? Shu izohga javob qilib yozing.`);
-          return answer('Sababni post izohiga yozing 👇');
         }
         await setState(db, privateId, 'decline_reason', { id: r.id });
         await answer(inGroup ? 'Rad etish sababini bot bilan shaxsiy chatda yozing 👉' : undefined, inGroup);

@@ -21,7 +21,9 @@ http.createServer((req, res) => {
     };
     const result = method === 'getMe' ? { id: 999, is_bot: true, username: 'test_bot' }
       : method === 'getChat' ? (CHANNELS[String(payload.chat_id)] || null)
-      : method === 'getChatMember' ? { status: 'administrator', can_post_messages: true }
+      : method === 'getChatMember' ? (payload.user_id === 999 ? { status: 'administrator', can_post_messages: true }
+        : { status: payload.user_id === 4004 ? 'left' : 'member' })
+      : method === 'exportChatInviteLink' ? `https://t.me/+invite${String(payload.chat_id).replace('-', '')}`
       : method === 'getWebhookInfo' ? { url: '', pending_update_count: 3, last_error_message: 'Webhook was deleted' }
       : method === 'getFile' ? { file_path: 'photos/x.jpg' }
       : { message_id: ++mid, chat: { id: payload.chat_id } };

@@ -39,8 +39,9 @@ r = await newRequest(SELLER, 'televizor', 1, 'Samsung 55" QLED Q80', true);
 check('rasm qabul qilindi, tekshiruv chiqdi', has(r, /So‘rovni tekshiring/) && has(r, /Rasm: bor/), r);
 r = await cb(SELLER, 'nc_ok');
 check('so‘rov №1 yuborildi (o‘xshash yo‘q)', idOf(r) === 1, r);
+check('kanalga a’zo bo‘lmagan sotuvchiga «Kanalga qo‘shilish» havolasi', to(r, SELLER).some((c) => c.payload.reply_markup?.inline_keyboard?.[0]?.[0]?.url === 'https://t.me/+invite100555'), r);
 const post = to(r, CHANNEL).find((c) => c.method === 'sendPhoto');
-check('kanalga bitta rasmli post', to(r, CHANNEL).length === 1 && !!post, to(r, CHANNEL));
+check('kanalga bitta rasmli post', to(r, CHANNEL).filter((c) => /^send|^edit|^copy/.test(c.method)).length === 1 && !!post, to(r, CHANNEL));
 check('postda 2 tugma: Qabul qildim + Rad etish', JSON.stringify(buttons([post])) === JSON.stringify(['a:1', 'dc:1']), post);
 check('postda sotuvchi, vaqtsiz', /Aliyev Vali/.test(post.payload.caption) && !/Yuborildi:/.test(post.payload.caption), post);
 const postId = post?.result.message_id;
@@ -78,14 +79,17 @@ console.log('Narx — post izohida');
 r = await cb(CHANNEL, 'p:1', postId, { channel: true, userId: CM });
 const pr = to(r, DISC).find((c) => /narxni shu izohga/.test(c.payload.text || ''));
 check('narx izohda so‘raldi (botda emas)', !!pr && pr.payload.reply_to_message_id === root && !to(r, CM).length, r);
+check('tugma bosilganda izoh oynasi ochiladi (havola)', calls(r, 'answerCallbackQuery').some((c) => c.payload.url === `https://t.me/c/555/${postId}?comment=${pr.result.message_id}`), r);
+let r2 = await cb(CHANNEL, 'p:1', postId, { channel: true, userId: CM });
+check('qayta bosilsa savol takrorlanmaydi, o‘sha izohga olib boradi', !to(r2, DISC).length && calls(r2, 'answerCallbackQuery').some((c) => /comment=/.test(c.payload.url || '')), r2);
 r = await groupMsg(DISC, CM, '5 400 000', root, { reply_to_message: { message_id: pr.result.message_id } });
 check('muddat so‘raldi', to(r, DISC).some((c) => /qancha vaqtda/.test(c.payload.text || '')), r);
-r = await groupMsg(DISC, CM, '3 kunda keladi', root, { reply_to_message: { message_id: root } });
+r = await groupMsg(DISC, CM, '3 kunda keladi'); // guruhning o'zida, zanjirsiz yozilsa ham qabul qilinadi
 const priceMsg = to(r, DISC).find((c) => /narx keldi/.test(c.payload.text || ''));
 check('izohda sotuvchiga to‘liq ma’lumot + 4 tugma', !!priceMsg && /5 400 000/.test(priceMsg.payload.text) && /3 kunda/.test(priceMsg.payload.text)
   && /tg:\/\/user\?id=4004/.test(priceMsg.payload.text) && buttons([priceMsg]).join() === 'b:1,u:1,r:1,wm:1', r);
 check('sotuvchiga botda faqat eslatma + izohga havola', to(r, SELLER).some((c) => /Narx keldi/.test(c.payload.text || '')
-  && /t\.me\/c\/555\/\d+\?comment=/.test(c.payload.reply_markup?.inline_keyboard?.[0]?.[0]?.url || '')) && !buttons(to(r, SELLER)).filter(Boolean).length, r);
+  && (c.payload.reply_markup?.inline_keyboard || []).flat().some((b) => /t\.me\/c\/555\/\d+\?comment=/.test(b.url || ''))) && !buttons(to(r, SELLER)).filter(Boolean).length, r);
 check('menejerga botda hech narsa yo‘q', !to(r, CM).length, r);
 check('post holati 💵', calls(r, 'editMessageCaption').some((c) => /^💵/.test(c.payload.caption)), r);
 const priceMid = priceMsg.result.message_id;
