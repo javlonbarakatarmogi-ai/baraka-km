@@ -296,3 +296,6 @@ button.btn.gold { background: linear-gradient(180deg, #f2c83a, var(--gold)); col
 .split > .panel { margin-bottom: 0 !important; }
 @media (max-width: 880px) { .split { grid-template-columns: 1fr; } }
 .split + .panel { margin-bottom: 18px; }
+.donut-legend li.sub { border-top: 0; padding: 1px 0 1px 18px; font-size: 12px; color: var(--muted); }
+.donut-legend li.sub i { background: none; }
+.donut-legend li.sub b { font-weight: 600; color: var(--muted); }

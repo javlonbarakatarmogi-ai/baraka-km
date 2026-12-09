@@ -193,11 +193,35 @@ function renderDashboard({ totals: t, managers, sellers, branches = [], categori
 }
 
 // ---------- Diagrammalar: kategoriyalar, filiallar, xodimlar kesimida ----------
-// Kategoriya ranglari sayt uslubida (ko'k, oltin, firuza, marjon, binafsha, yashil, pushti) — rang-ko'rlik tekshiruvidan o'tgan.
-// Rang kategoriyaga biriktiriladi (jami so'rovlar bo'yicha eng katta 7 tasi) — barcha doiralarda bir kategoriya bir xil rangda.
-const PALETTE = ['#1d4ed8', '#e8a500', '#0f9f8f', '#e5673b', '#6a4ce2', '#2f9e44', '#d6538f'];
+// Ranglar sayt uslubida (ko'k, oltin, firuza, marjon, binafsha, yashil, pushti, moviy) — rang-ko'rlik tekshiruvidan o'tgan.
+// 9–16-o'rinlar — shu ranglarning och tusi (ota kategoriyalar 16 ta). Rang ota kategoriyaga biriktiriladi
+// (jami so'rovlar bo'yicha tartibda) — barcha doiralarda bir guruh bir xil rangda.
+const BASE = ['#1d4ed8', '#e8a500', '#0f9f8f', '#e5673b', '#6a4ce2', '#2f9e44', '#d6538f', '#0891b2'];
+const PALETTE = [...BASE, '#93b4f7', '#f5d37a', '#7fd6cb', '#f4ab8f', '#b3a5f2', '#93d4a0', '#eda3c4', '#7fcde0'];
 const OTHER_COLOR = '#c3c9d6';
-const TOP = PALETTE.length;
+const TOP = BASE.length; // filiallar uchun
+const NO_PARENT = 'Guruhsiz';
+
+// Kategoriyalarni ota kategoriya bo'yicha guruhlash: [{ name, total, bought, rejected, open, children: [...] }]
+function groupByParent(categories) {
+  const map = new Map();
+  for (const c of categories) {
+    const key = c.parent || NO_PARENT;
+    if (!map.has(key)) map.set(key, { name: key, total: 0, bought: 0, rejected: 0, open: 0, children: [] });
+    const g = map.get(key);
+    for (const f of ['total', 'bought', 'rejected', 'open']) g[f] += c[f];
+    g.children.push(c);
+  }
+  return [...map.values()].sort((a, b) => b.total - a.total || a.name.localeCompare(b.name));
+}
+
+// Ota kategoriyalar doirasi: bo'lak — ota kategoriya, ro'yxatda har biri ostida ichki kategoriyalari
+function parentDonut(title, groups, field, colorOf, centerLabel, cls) {
+  const items = groups.filter((g) => g[field]).map((g) => ({ name: g.name, value: g[field], color: colorOf(g),
+    children: g.children.filter((c) => c[field]).sort((a, b) => b[field] - a[field]).map((c) => ({ name: c.name, value: c[field] })) }))
+    .sort((a, b) => b.value - a.value);
+  return donut(title, items, centerLabel, cls);
+}
 
 // items: [{ key, name, value, color }] → bir doirada; kichiklari «Boshqalar» ga yig'iladi
 function foldItems(rows, field, colorOf) {
@@ -238,7 +262,8 @@ function donut(title, items, centerLabel, cls = '') {
         <div class="donut-center"><b>${total}</b><span>${esc(centerLabel)}</span></div>
       </div>
       <ul class="donut-legend">${items.map((x) => `
-        <li><i style="background:${x.color}"></i><span class="nm" title="${esc(x.name)}">${esc(x.name)}</span><b>${x.value}</b><span class="pc">${pct(x.value, total)}%</span></li>`).join('')}
+        <li><i style="background:${x.color}"></i><span class="nm" title="${esc(x.name)}">${esc(x.name)}</span><b>${x.value}</b><span class="pc">${pct(x.value, total)}%</span></li>${(x.children || []).map((ch) => `
+        <li class="sub"><i></i><span class="nm" title="${esc(ch.name)}">${esc(ch.name)}</span><b>${ch.value}</b><span class="pc">${pct(ch.value, total)}%</span></li>`).join('')}`).join('')}
       </ul>` : '<div class="hint donut-empty">Bu davrda yo‘q</div>'}
     </div>`;
 }
@@ -268,8 +293,10 @@ function barList(rows, valueOf, labelOf, subOf = () => '') {
 }
 
 function breakdowns(t, categories, branches, sellers) {
-  const topIds = new Map(categories.slice(0, TOP).map((c, i) => [c.id, PALETTE[i]]));
-  const catColor = (c) => topIds.get(c.id);
+  const groups = groupByParent(categories);
+  const groupColors = new Map(groups.map((g, i) => [g.name, PALETTE[i] || OTHER_COLOR]));
+  const groupColor = (g) => groupColors.get(g.name);
+  const catColor = (c) => groupColors.get(c.parent || NO_PARENT);
   const bought = t.buy + t.done, open = t.new + t.priced;
   const timed = categories.filter((c) => c.avg_answer_min != null).sort((a, b) => b.avg_answer_min - a.avg_answer_min);
   const branchColors = new Map(branches.slice(0, TOP).map((b, i) => [b.branch, PALETTE[i]]));
@@ -277,19 +304,21 @@ function breakdowns(t, categories, branches, sellers) {
   return `
     <div class="panel">
       <h2>Kategoriyalar kesimida</h2>
+      <div class="hint">Doirada — ota kategoriyalar; ro‘yxatda har birining ostida ichki kategoriyalari.</div>
       <div class="donut-grid">
-        ${donut('Jami so‘rovlar', foldItems(categories, 'total', catColor), 'jami so‘rov', 'lead')}
-        ${donut('Sotib olindi', foldItems(categories, 'bought', catColor), 'sotib olindi', 'good')}
-        ${donut('Rad etildi', foldItems(categories, 'rejected', catColor), 'rad etildi', 'bad')}
-        ${donut('Jarayonda', foldItems(categories, 'open', catColor), 'jarayonda')}
+        ${parentDonut('Jami so‘rovlar', groups, 'total', groupColor, 'jami so‘rov', 'lead')}
+        ${parentDonut('Sotib olindi', groups, 'bought', groupColor, 'sotib olindi', 'good')}
+        ${parentDonut('Rad etildi', groups, 'rejected', groupColor, 'rad etildi', 'bad')}
+        ${parentDonut('Jarayonda', groups, 'open', groupColor, 'jarayonda', '')}
       </div>
       <details class="all-cats">
         <summary>Barcha kategoriyalar — ${categories.length} ta (son va foiz)</summary>
         <div class="table-wrap"><table class="grid">
-          <thead><tr><th>Kategoriya</th><th class="num">Jami</th><th class="num">Sotib olindi</th><th class="num">Rad etildi</th>
+          <thead><tr><th>Kategoriya</th><th>Ota kategoriya</th><th class="num">Jami</th><th class="num">Sotib olindi</th><th class="num">Rad etildi</th>
             <th class="num">Jarayonda</th><th class="num">O‘rtacha javob</th><th class="num">O‘rtacha yetkazish</th></tr></thead>
-          <tbody>${categories.map((c) => `<tr>
+          <tbody>${groups.flatMap((g) => g.children).map((c) => `<tr>
             <td><i class="dot" style="background:${catColor(c) || OTHER_COLOR}"></i>${esc(c.name)}</td>
+            <td class="muted">${esc(c.parent || NO_PARENT)}</td>
             <td class="num"><b>${c.total}</b> <span class="muted">${pct(c.total, t.total)}%</span></td>
             <td class="num">${c.bought} <span class="muted">${pct(c.bought, bought)}%</span></td>
             <td class="num">${c.rejected} <span class="muted">${pct(c.rejected, t.rejected)}%</span></td>
