@@ -240,13 +240,14 @@ async function mention(db, userId, name) {
 }
 const hasThread = (r) => !!(r?.tg_discussion_id && r?.tg_thread_id);
 
-// Tugma bosilganda izohlar oynasini ochish. Telegram ochib bera olmasa (mijoz ilovasi qo'llamasa) —
-// kanal postidagi tugma havolaga aylanadi: ikkinchi bosishda izohga o'tadi, «orqaga» — kanalga qaytadi.
+// Tugma bosilganda: savol izohga yoziladi, tugma esa savolga olib boradigan havolaga aylanadi
+// (Telegram botga oynani o'zi ochishga ruxsat bermaydi — answerCallbackQuery url → URL_INVALID).
+// Havola muhokama guruhida savol turgan joyni ochadi; «orqaga» — kanalga qaytadi.
 async function goToThread(c, q, r, link, cmd, chatId, messageId) {
-  const opened = link && await tg(c, 'answerCallbackQuery', { callback_query_id: q.id, url: link });
-  if (opened?.ok) return;
-  await tg(c, 'answerCallbackQuery', { callback_query_id: q.id, text: 'Izohga yozing 👇 («✍️ … izohga» tugmasi)' });
-  if (!link || String(chatId) !== String(r.tg_channel_id)) return;
+  const fromChannel = String(chatId) === String(r.tg_channel_id);
+  await tg(c, 'answerCallbackQuery', { callback_query_id: q.id,
+    text: fromChannel && link ? `Savol izohga yozildi. «✍️ ${cmd === 'p' ? 'Narxni' : 'Sababni'} izohga yozish ↗» tugmasini bosing` : 'Savol post izohiga yozildi 👇' });
+  if (!link || !fromChannel) return;
   const go = { text: cmd === 'p' ? '✍️ Narxni izohga yozish ↗' : '✍️ Sababni izohga yozish ↗', url: link };
   const other = cmd === 'p' ? btn('🚫 Rad etish', `dc:${r.id}`) : (r.accepted_at ? btn('💰 Narx berish', `p:${r.id}`) : btn('✋ Qabul qildim', `a:${r.id}`));
   const rows = cmd === 'p' ? [[go, other]] : [[other, go]];
@@ -271,9 +272,15 @@ async function joinButton(c, r, userId) {
   return { text: '➕ Kanalga qo‘shilish (izohlarni ko‘rish uchun)', url: link };
 }
 // Kanal postiga (izohga) havola: t.me/c/<kanal>/<post>?comment=<izoh>
-function postLink(r, commentId) {
+// (?comment= havolasi Telegram Desktop'da «Сообщение не найдено» beradi — shuning uchun oddiy havolalar)
+function postLink(r) {
   if (!r?.tg_channel_id || !r.tg_group_msg_id) return null;
-  return `https://t.me/c/${String(r.tg_channel_id).replace(/^-100/, '')}/${r.tg_group_msg_id}${commentId ? `?comment=${commentId}` : ''}`;
+  return `https://t.me/c/${String(r.tg_channel_id).replace(/^-100/, '')}/${r.tg_group_msg_id}`;
+}
+// Muhokama guruhidagi xabarga havola (menejer guruh a'zosi): bosilganda guruh shu xabarda ochiladi
+function groupLink(r, messageId) {
+  if (!r?.tg_discussion_id || !messageId) return null;
+  return `https://t.me/c/${String(r.tg_discussion_id).replace(/^-100/, '')}/${messageId}`;
 }
 const STATUS_ICON = { new: '🆕', priced: '💵', buy: '🛒', done: '✅', rejected: '🙅' };
 
@@ -342,8 +349,7 @@ export async function telegramGroupSync(c, r, action) {
   let link = postLink(r);
   if (hasThread(r)) {
     const [html, rows] = await statusComment(c, r, action);
-    const sent = html && await comment(c, r, html, rows ? inline(rows) : {});
-    if (sent?.ok) link = postLink(r, sent.result.message_id);
+    await (html && comment(c, r, html, rows ? inline(rows) : {}));
   }
   return { posted: true, thread: hasThread(r), link };
 }
@@ -439,13 +445,24 @@ async function onGroupMessage(c, msg) {
   if (!user) return;
   // Izohlarda bot so'ragan javob (narx, muddat, sabab, menejerga xabar). Oddiy yozishmalar izohlarda qoladi — botga ko'chirilmaydi.
   const st = await getState(db, msg.from.id);
-  if (!st.state?.startsWith('g_') || String(st.data.g) !== did) return;
+  if (!st.state?.startsWith('g_') || String(st.data.g) !== did) return notOwnerHint(c, msg, did);
   const root = msg.message_thread_id || msg.reply_to_message?.message_thread_id;
   const replyTo = msg.reply_to_message?.message_id;
   // Guruhning o'zida (izoh zanjirisiz) yozilgan javob ham qabul qilinadi; boshqa postning zanjiridagi xabar — yo'q
   const inThisThread = [root, replyTo].some((x) => x && [st.data.root, st.data.prompt].map(Number).includes(Number(x)));
   if ((root || replyTo) && !inThisThread) return;
   return threadInput(c, user, st, msg);
+}
+// Bot savoliga boshqa odam javob yozsa: savol kimga ekanini eslatish (javob qabul qilinmaydi)
+async function notOwnerHint(c, msg, did) {
+  const replyTo = msg.reply_to_message?.message_id;
+  if (!replyTo) return;
+  for (const row of await all(c.db, "SELECT chat_id, data FROM tg_state WHERE state LIKE 'g_%'")) {
+    const d = JSON.parse(row.data || '{}');
+    if (String(d.g) !== did || Number(d.prompt) !== Number(replyTo) || Number(row.chat_id) === msg.from.id) continue;
+    const owner = await linkedUser(c.db, row.chat_id);
+    return send(c, did, `⚠️ Bu savolga ${owner ? await mention(c.db, owner.id, owner.name) : 'mas’ul xodim'} javob yozishi kerak.`, { reply_to_message_id: msg.message_id });
+  }
 }
 const isKmDiscussion = async (db, chatId) => !!(await one(db, 'SELECT 1 FROM km_channels WHERE discussion_id = ?', String(chatId)));
 
@@ -1096,7 +1113,7 @@ async function onCallback(c, q) {
               : `🚫 ${who}, nima sababdan rad etyapsiz? Shu izohga javob qilib yozing.`);
             promptId = sent?.result?.message_id;
           }
-          return goToThread(c, q, r, postLink(r, promptId), cmd, chatId, messageId);
+          return goToThread(c, q, r, groupLink(r, promptId), cmd, chatId, messageId);
         }
         if (cmd === 'p') {
           await setState(db, privateId, 'price_amount', { id: r.id });
@@ -1123,7 +1140,8 @@ async function onCallback(c, q) {
       case 'bc': { // menejer: sotib olishni tasdiqlash — sotuvchiga «sotib olinmoqda»
         const r = await requestAction(c, user, arg, 'confirm');
         await answer('Tasdiqlandi ✅ Sotuvchiga xabar berildi');
-        if (inGroup) return dropKeyboard(c, chatId, messageId);
+        // Izohdagi «Tasdiqlash» tugmasi olinadi; kanal postining tugmalarini esa holat o'zi yangilaydi («📦 Sotib olindi»)
+        if (inGroup) return String(chatId) !== String(r.tg_channel_id) ? dropKeyboard(c, chatId, messageId) : undefined;
         return edit(c, chatId, messageId, card(view(r, user), user), inline(cardButtons(view(r, user), user)));
       }
 

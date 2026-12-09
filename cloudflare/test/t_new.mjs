@@ -79,9 +79,15 @@ console.log('Narx — post izohida');
 r = await cb(CHANNEL, 'p:1', postId, { channel: true, userId: CM });
 const pr = to(r, DISC).find((c) => /narxni shu izohga/.test(c.payload.text || ''));
 check('narx izohda so‘raldi (botda emas)', !!pr && pr.payload.reply_to_message_id === root && !to(r, CM).length, r);
-check('tugma bosilganda izoh oynasi ochiladi (havola)', calls(r, 'answerCallbackQuery').some((c) => c.payload.url === `https://t.me/c/555/${postId}?comment=${pr.result.message_id}`), r);
+const goLink = `https://t.me/c/777/${pr.result.message_id}`;
+check('answerCallbackQuery da url yo‘q (Telegram URL_INVALID beradi)', !calls(r, 'answerCallbackQuery').some((c) => c.payload.url), r);
+check('post tugmasi izohdagi savolga havola bo‘ldi', calls(r, 'editMessageReplyMarkup').some((c) => c.payload.chat_id == CHANNEL
+  && c.payload.reply_markup.inline_keyboard[0][0].url === goLink && c.payload.reply_markup.inline_keyboard[0][1].callback_data === 'dc:1'), r);
 let r2 = await cb(CHANNEL, 'p:1', postId, { channel: true, userId: CM });
-check('qayta bosilsa savol takrorlanmaydi, o‘sha izohga olib boradi', !to(r2, DISC).length && calls(r2, 'answerCallbackQuery').some((c) => /comment=/.test(c.payload.url || '')), r2);
+check('qayta bosilsa savol takrorlanmaydi, o‘sha savolga havola', !to(r2, DISC).length
+  && calls(r2, 'editMessageReplyMarkup').some((c) => c.payload.reply_markup.inline_keyboard[0][0].url === goLink), r2);
+r2 = await groupMsg(DISC, SELLER, '1 kun', root, { reply_to_message: { message_id: pr.result.message_id } });
+check('savolga boshqa odam javob bersa — eslatma, qabul qilinmaydi', to(r2, DISC).some((c) => /javob yozishi kerak/.test(c.payload.text || '') && /tg:\/\/user\?id=2002/.test(c.payload.text)), r2);
 r = await groupMsg(DISC, CM, '5 400 000', root, { reply_to_message: { message_id: pr.result.message_id } });
 check('muddat so‘raldi', to(r, DISC).some((c) => /qancha vaqtda/.test(c.payload.text || '')), r);
 r = await groupMsg(DISC, CM, '3 kunda keladi'); // guruhning o'zida, zanjirsiz yozilsa ham qabul qilinadi
@@ -89,7 +95,7 @@ const priceMsg = to(r, DISC).find((c) => /narx keldi/.test(c.payload.text || '')
 check('izohda sotuvchiga to‘liq ma’lumot + 4 tugma', !!priceMsg && /5 400 000/.test(priceMsg.payload.text) && /3 kunda/.test(priceMsg.payload.text)
   && /tg:\/\/user\?id=4004/.test(priceMsg.payload.text) && buttons([priceMsg]).join() === 'b:1,u:1,r:1,wm:1', r);
 check('sotuvchiga botda faqat eslatma + izohga havola', to(r, SELLER).some((c) => /Narx keldi/.test(c.payload.text || '')
-  && (c.payload.reply_markup?.inline_keyboard || []).flat().some((b) => /t\.me\/c\/555\/\d+\?comment=/.test(b.url || ''))) && !buttons(to(r, SELLER)).filter(Boolean).length, r);
+  && (c.payload.reply_markup?.inline_keyboard || []).flat().some((b) => b.url === `https://t.me/c/555/${postId}`)) && !buttons(to(r, SELLER)).filter(Boolean).length, r);
 check('menejerga botda hech narsa yo‘q', !to(r, CM).length, r);
 check('post holati 💵', calls(r, 'editMessageCaption').some((c) => /^💵/.test(c.payload.caption)), r);
 const priceMid = priceMsg.result.message_id;
@@ -129,6 +135,7 @@ r = await cb(DISC, 'bc:1', 9, { group: true, userId: CM });
 check('izohda: sotib olish jarayonida', to(r, DISC).some((c) => /sotib olish jarayonida/.test(c.payload.text || '')), r);
 check('sotuvchiga eslatma: sotib olinmoqda', to(r, SELLER).some((c) => /Sotib olinmoqda/.test(c.payload.text || '')), r);
 check('postda endi «Sotib olindi»', calls(r, 'editMessageCaption').some((c) => buttons([c]).includes('d:1') && /sotib olinmoqda/.test(c.payload.caption)), r);
+check('kanal postidagi tugma o‘chib ketmadi', !calls(r, 'editMessageReplyMarkup').some((c) => c.payload.chat_id == CHANNEL), r);
 r = await cb(CHANNEL, 'd:1', postId, { channel: true, userId: CM });
 check('kanaldan «Sotib olindi» → izohda', to(r, DISC).some((c) => /Sotib olindi/.test(c.payload.text || '')), r);
 check('post ✅, tugmasiz', calls(r, 'editMessageCaption').some((c) => /^✅/.test(c.payload.caption) && !buttons([c]).length), r);
@@ -173,6 +180,7 @@ check('sotuvchiga eslatma sabab bilan', to(r, SELLER).some((c) => /Menejer rad e
 check('post 🙅, tugmasiz', calls(r, 'editMessageText').some((c) => /^🙅/.test(c.payload.text) && !buttons([c]).length), r);
 
 console.log('Izohda: Mijoz otkaz qildi (tayyor sabab va qo‘lda)');
+// (pricedInThread pastda e'lon qilingan funksiya — hoisting)
 async function pricedInThread(model) {
   await newRequest(SELLER, 'televizor', 1, model, false);
   const x = await cb(SELLER, 'nc_ok');
@@ -199,6 +207,17 @@ r = await cb(DISC, `rx:${T.id}`, T.mid, { group: true, userId: SELLER });
 check('qo‘lda sabab izohda so‘raldi', to(r, DISC).some((c) => /nima sababdan otkaz/.test(c.payload.text || '')), r);
 r = await groupMsg(DISC, SELLER, 'Mijoz kredit ololmadi', T.rt, { reply_to_message: { message_id: T.rt } });
 check('qo‘lda yozilgan sabab izohga tushdi', to(r, DISC).some((c) => /Mijoz tomonidan bekor qilindi/.test(c.payload.text || '') && /kredit ololmadi/.test(c.payload.text)), r);
+
+console.log('Kanal postidan: Tasdiqlash → Sotib olindi (to‘liq tsikl)');
+T = await pricedInThread('Samsung 75 QN90');
+r = await cb(DISC, `b:${T.id}`, T.mid, { group: true, userId: SELLER });
+const postT = calls(r, 'editMessageText').find((c) => c.payload.chat_id == CHANNEL);
+check('postda Tasdiqlash', buttons([postT]).includes(`bc:${T.id}`), r);
+r = await cb(CHANNEL, `bc:${T.id}`, postT.payload.message_id, { channel: true, userId: CM });
+check('kanaldan tasdiq → postda «Sotib olindi» qoldi', calls(r, 'editMessageText').some((c) => buttons([c]).includes(`d:${T.id}`)) && !calls(r, 'editMessageReplyMarkup').some((c) => c.payload.chat_id == CHANNEL), r);
+check('izohda: sotib olish jarayonida', to(r, DISC).some((c) => /sotib olish jarayonida/.test(c.payload.text || '') && c.payload.reply_to_message_id === T.rt), r);
+r = await cb(CHANNEL, `d:${T.id}`, postT.payload.message_id, { channel: true, userId: CM });
+check('sotib olindi → post ✅ tugmasiz, izohda xabar', calls(r, 'editMessageText').some((c) => /^✅/.test(c.payload.text) && !buttons([c]).length) && to(r, DISC).some((c) => /Sotib olindi/.test(c.payload.text || '')), r);
 
 console.log('Mijoz otkaz qildi');
 r = await cb(SELLER2, `r:${id65}`);
