@@ -348,7 +348,7 @@ export async function telegramGroupSync(c, r, action) {
   } else {
     await edit(c, cid, r.tg_group_msg_id, channelPost(r), kb);
   }
-  let link = postLink(r);
+  const link = hasThread(r) ? groupLink(r, r.tg_thread_id) : postLink(r); // izohlar chatiga (muhokama guruhi) to'g'ridan-to'g'ri
   if (hasThread(r)) {
     const [html, rows] = await statusComment(c, r, action);
     await (html && comment(c, r, html, rows ? inline(rows) : {}));
@@ -364,7 +364,7 @@ export async function telegramPing(c, userId, title, body, link, requestId, acti
   const isSeller = r && userId === r.seller_id;
   const join = isSeller ? await joinButton(c, r, userId) : null;
   const priced = isSeller && action === 'priced' && r.status === 'priced';
-  const rows = [...(priced ? sellerThreadButtons(r) : []), join && [join], link && [{ text: '💬 Izohda ochish', url: link }]].filter(Boolean);
+  const rows = [...(priced ? sellerThreadButtons(r) : []), join && [join], link && [{ text: '💬 Izohni ochish', url: link }]].filter(Boolean);
   const kb = rows.length ? inline(rows) : {};
   for (const row of await all(c.db, 'SELECT l.chat_id, u.* FROM tg_links l JOIN users u ON u.id = l.user_id WHERE l.user_id = ? AND u.active = 1', userId)) {
     const user = { ...row, id: userId };
@@ -1254,7 +1254,7 @@ async function onCallback(c, q) {
         if (hasThread(r)) {
           if (r.seller_id === user.id) return sellerNote(c, q, r, user, privateId, inGroup, answer);
           await answer();
-          return send(c, privateId, `💬 №${r.id} bo‘yicha yozishmalar kanaldagi post izohlarida.`, inline([[{ text: '💬 Izohda ochish', url: postLink(r) }]]));
+          return send(c, privateId, `💬 №${r.id} bo‘yicha yozishmalar kanaldagi post izohlarida.`, inline([[{ text: '💬 Izohni ochish', url: groupLink(r, r.tg_thread_id) }]]));
         }
         await setState(db, privateId, 'chat_to', { id: r.id });
         await answer();

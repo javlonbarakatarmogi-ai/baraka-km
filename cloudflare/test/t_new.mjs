@@ -97,7 +97,7 @@ check('izohda to‘liq ma’lumot, tugmasiz (menejer 4 tugmani ko‘rmaydi)', !!
 const sellerPrice = to(r, SELLER).find((c) => /Narx keldi/.test(c.payload.text || ''));
 check('sotuvchiga botda to‘liq kartochka + 4 tugma + izohga havola', !!sellerPrice && /5 400 000/.test(sellerPrice.payload.text) && /3 kunda/.test(sellerPrice.payload.text)
   && buttons([sellerPrice]).filter(Boolean).join() === 'b:1,u:1,r:1,wm:1'
-  && sellerPrice.payload.reply_markup.inline_keyboard.flat().some((b) => b.url === `https://t.me/c/555/${postId}`), r);
+  && sellerPrice.payload.reply_markup.inline_keyboard.flat().some((b) => b.url === `https://t.me/c/777/${root}` && b.text === "💬 Izohni ochish"), r);
 check('menejerga botda hech narsa yo‘q', !to(r, CM).length, r);
 check('post holati 💵', calls(r, 'editMessageCaption').some((c) => /^💵/.test(c.payload.caption)), r);
 const priceMid = priceMsg.result.message_id;
