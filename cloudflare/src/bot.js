@@ -109,8 +109,9 @@ function card(r, user) {
   }
   if (r.photo_file_id) lines.push('📷 Rasm biriktirilgan');
   lines.push(`Holat: <b>${STATUS_TEXT[r.status]}</b>${r.status === 'new' && (r.accepted || r.accepted_at) ? ' · ✋ menejer ko‘rib chiqmoqda' : ''}`);
+  if (r.status === 'buy' && (r.confirmed || r.buy_confirmed_at)) lines.push('✅ Menejer tasdiqladi — <b>sotib olinmoqda</b>');
   if (r.price) lines.push(`💵 Narx: <b>${fmtMoney(r.price)} so‘m</b>${r.partner ? ` · Hamkor: ${esc(r.partner)}` : ''}`);
-  if (r.cm_comment) lines.push(`Izoh: ${esc(r.cm_comment)}`);
+  if (r.cm_comment) lines.push(`⏱ Muddat / izoh: ${esc(r.cm_comment)}`);
   if (r.reopen_count) {
     lines.push(`🔁 Qayta so‘ralgan (${r.reopen_count}). Oldingi narx: ${fmtMoney(r.prev_price)} so‘m${r.prev_partner ? `, ${esc(r.prev_partner)}` : ''}`);
     if (r.reopen_note) lines.push(`   Sotuvchi: ${esc(r.reopen_note)}`);
@@ -132,7 +133,7 @@ function cardButtons(r, user) {
   const rows = [];
   if (user.role === 'cm' && r.manager_id === user.id) {
     if (r.status === 'new') rows.push(newButtons(r, r.accepted));
-    if (r.status === 'buy') rows.push([btn('📦 Sotib olindi', `d:${r.id}`)]);
+    if (r.status === 'buy') rows.push([buyButton(r, r.confirmed || r.buy_confirmed_at)]);
     if (OPEN.includes(r.status)) rows.push([btn('💬 Sotuvchiga yozish', `w:${r.id}`)]);
   }
   if (user.role === 'seller' && r.seller_id === user.id) {
@@ -150,9 +151,15 @@ function cardButtons(r, user) {
 function newButtons(r, accepted) {
   return [accepted ? btn('💰 Narx berish', `p:${r.id}`) : btn('✋ Qabul qildim', `a:${r.id}`), btn('🚫 Rad etish', `dc:${r.id}`)];
 }
+const buyButton = (r, confirmed) => (confirmed ? btn('📦 Sotib olindi', `d:${r.id}`) : btn('✅ Tasdiqlash', `bc:${r.id}`));
+// Sotuvchiga narx kelgan izoh ostidagi 4 tugma
+const sellerThreadButtons = (r) => [
+  [btn('✅ Sotib olish', `b:${r.id}`), btn('🔁 Qoniqmadim', `u:${r.id}`)],
+  [btn('🙅 Mijoz otkaz qildi', `r:${r.id}`), btn('✍️ Menejerga yozish', `wm:${r.id}`)],
+];
 function groupButtons(r) {
   if (r.status === 'new') return [newButtons(r, !!r.accepted_at)];
-  if (r.status === 'buy') return [[btn('📦 Sotib olindi', `d:${r.id}`)]];
+  if (r.status === 'buy') return [[buyButton(r, !!r.buy_confirmed_at)]];
   return [];
 }
 
@@ -209,15 +216,34 @@ async function channelFor(db, managerId) {
 }
 const isKmChannel = async (db, chatId) => !!(await one(db, 'SELECT 1 FROM km_channels WHERE chat_id = ?', String(chatId)));
 const CHANNEL_VIEW = { role: 'cm', id: -1 }; // kanaldagi kartochka: vaqtlarsiz, sotuvchi ko'rsatiladi
-const STATUS_LINE = {
-  accepted: (r) => `✋ ${esc(r.manager_name)} qabul qildi. Muhokama — shu izohlarda`,
-  priced: (r) => `💵 Narx berildi: <b>${fmtMoney(r.price)} so‘m</b>${r.partner ? `, ${esc(r.partner)}` : ''}${r.cm_comment ? `\nIzoh: ${esc(r.cm_comment)}` : ''}`,
-  declined: (r) => `🚫 ${esc(r.manager_name)} rad etdi.\nSabab: ${esc(r.reject_reason || '—')}`,
-  buy: () => '🛒 Sotuvchi: <b>sotib olish kerak</b>',
-  purchased: () => '📦 Sotib olindi. So‘rov yopildi',
-  rejected: (r) => `🙅 Mijoz otkaz qildi${r.reject_reason ? `: ${esc(r.reject_reason)}` : ''}. So‘rov yopildi`,
-  reopened: (r) => `🔁 Sotuvchi qoniqmadi${r.reopen_note ? `: ${esc(r.reopen_note)}` : ''}. Yangi narx kerak`,
-};
+// Holat o'zgarganda post ostiga yoziladigan izoh: [matn, tugmalar]
+async function statusComment(c, r, action) {
+  const mgr = () => mention(c.db, r.manager_id, r.manager_name);
+  const sel = () => mention(c.db, r.seller_id, r.seller_name);
+  switch (action) {
+    case 'accepted': return [`✋ ${esc(r.manager_name)} qabul qildi. Muhokama — shu izohlarda.`];
+    case 'priced': return [`💵 ${await sel()}, narx keldi:\n\n${card(view(r, SELLER_VIEW), SELLER_VIEW)}`, sellerThreadButtons(r)];
+    case 'buy': return [`🛒 ${esc(r.seller_name)} sotib olishni so‘radi. ${await mgr()}, tasdiqlang:`, [[buyButton(r, false)]]];
+    case 'confirmed': return [`✅ ${esc(r.manager_name)} tasdiqladi — mahsulot <b>sotib olish jarayonida</b>. ${await sel()}`];
+    case 'purchased': return [`📦 Sotib olindi. So‘rov yopildi. ${await sel()}`];
+    case 'rejected': return [`🙅 Mijoz tomonidan bekor qilindi.\nSabab: ${esc(r.reject_reason || '—')}`];
+    case 'declined': return [`🚫 ${esc(r.manager_name)} rad etdi.\nSabab: ${esc(r.reject_reason || '—')}`];
+    case 'reopened': return [`🔁 ${esc(r.seller_name)} narxdan qoniqmadi${r.reopen_note ? `: ${esc(r.reopen_note)}` : ''}. ${await mgr()}, yangi narx bering.`];
+  }
+  return [];
+}
+const SELLER_VIEW = { role: 'seller', id: -1 };
+// Xodimni izohda belgilash (bildirishnoma boradi): Telegram id — tg_links dagi shaxsiy chat id
+async function mention(db, userId, name) {
+  const l = await one(db, 'SELECT chat_id FROM tg_links WHERE user_id = ? AND chat_id > 0 LIMIT 1', userId);
+  return l ? `<a href="tg://user?id=${l.chat_id}">${esc(name)}</a>` : `<b>${esc(name)}</b>`;
+}
+const hasThread = (r) => !!(r?.tg_discussion_id && r?.tg_thread_id);
+// Kanal postiga (izohga) havola: t.me/c/<kanal>/<post>?comment=<izoh>
+function postLink(r, commentId) {
+  if (!r?.tg_channel_id || !r.tg_group_msg_id) return null;
+  return `https://t.me/c/${String(r.tg_channel_id).replace(/^-100/, '')}/${r.tg_group_msg_id}${commentId ? `?comment=${commentId}` : ''}`;
+}
 const STATUS_ICON = { new: '🆕', priced: '💵', buy: '🛒', done: '✅', rejected: '🙅' };
 
 function channelPost(r) {
@@ -270,8 +296,11 @@ async function resyncChannels(c) {
 }
 
 export async function telegramGroupSync(c, r, action) {
-  if (!c.env.TG_BOT_TOKEN) return false;
-  if (action === 'created' || !r.tg_group_msg_id || !r.tg_channel_id) return postRequest(c, r);
+  if (!c.env.TG_BOT_TOKEN) return null;
+  if (action === 'created' || !r.tg_group_msg_id || !r.tg_channel_id) {
+    const posted = await postRequest(c, r);
+    return { posted, thread: false, link: null };
+  }
   const cid = r.tg_channel_id;
   const kb = inline(groupButtons(r));
   if (r.photo_file_id) {
@@ -279,9 +308,22 @@ export async function telegramGroupSync(c, r, action) {
   } else {
     await edit(c, cid, r.tg_group_msg_id, channelPost(r), kb);
   }
-  const line = STATUS_LINE[action]?.(r);
-  if (line) await comment(c, r, line);
-  return true;
+  let link = postLink(r);
+  if (hasThread(r)) {
+    const [html, rows] = await statusComment(c, r, action);
+    const sent = html && await comment(c, r, html, rows ? inline(rows) : {});
+    if (sent?.ok) link = postLink(r, sent.result.message_id);
+  }
+  return { posted: true, thread: hasThread(r), link };
+}
+
+// Izohlar ulangan bo'lsa: botda muhokama yo'q — faqat qisqa eslatma va izohga havola
+export async function telegramPing(c, userId, title, body, link) {
+  if (!c.env.TG_BOT_TOKEN) return;
+  const kb = link ? inline([[{ text: '💬 Izohda ochish', url: link }]]) : {};
+  for (const row of await all(c.db, 'SELECT l.chat_id FROM tg_links l JOIN users u ON u.id = l.user_id WHERE l.user_id = ? AND u.active = 1', userId)) {
+    c.ctx.waitUntil(send(c, row.chat_id, `🔔 <b>${esc(title)}</b>\n${esc(body)}\n\n<i>Yozishmalar kanaldagi post izohlarida.</i>`, kb));
+  }
 }
 
 // Muhokama: xabarni qarama-qarshi tomonga yetkazish (matn, rasm, ovoz — copyMessage hammasini ko'chiradi)
@@ -357,17 +399,72 @@ async function onGroupMessage(c, msg) {
       msg.message_id, did, origin.message_id, chId);
     return;
   }
-  if (!(await one(db, 'SELECT 1 FROM km_channels WHERE discussion_id = ?', did))) return;
+  if (!(await isKmDiscussion(db, did))) return;
   if (!msg.from || msg.from.is_bot) return;
   const user = await linkedUser(db, msg.from.id);
-  if (!user || user.role === 'seller' || (msg.text || '').startsWith('/')) return;
-  const root = msg.message_thread_id || msg.reply_to_message?.message_id;
-  if (!root) return;
-  const r = await one(db, 'SELECT id FROM requests WHERE tg_thread_id = ? AND tg_discussion_id = ?', root, did);
-  if (!r) return;
-  const req = await getRequest(db, r.id);
-  if (!OPEN.includes(req.status)) return;
-  await relay(c, req, user, msg);
+  if (!user) return;
+  // Izohlarda bot so'ragan javob (narx, muddat, sabab, menejerga xabar). Oddiy yozishmalar izohlarda qoladi — botga ko'chirilmaydi.
+  const st = await getState(db, msg.from.id);
+  if (!st.state?.startsWith('g_') || String(st.data.g) !== did) return;
+  const root = msg.message_thread_id || msg.reply_to_message?.message_thread_id;
+  const replyTo = msg.reply_to_message?.message_id;
+  if (Number(root) !== Number(st.data.root) && Number(replyTo) !== Number(st.data.root) && Number(replyTo) !== Number(st.data.prompt)) return;
+  return threadInput(c, user, st, msg);
+}
+const isKmDiscussion = async (db, chatId) => !!(await one(db, 'SELECT 1 FROM km_channels WHERE discussion_id = ?', String(chatId)));
+
+// Izohda so'ralgan narsa (bot savoliga javob)
+async function threadInput(c, user, st, msg) {
+  const db = c.db;
+  const t = (msg.text || msg.caption || '').trim();
+  const r = await getRequest(db, st.data.id);
+  if (!r) return clearState(db, msg.from.id);
+  const reply = (html, extra = {}) => send(c, st.data.g, html, { reply_to_message_id: msg.message_id, ...extra });
+  const ask = async (state, data, html, extra = {}) => {
+    const sent = await reply(html, extra);
+    await setState(db, msg.from.id, state, { ...st.data, ...data, prompt: sent?.result?.message_id ?? st.data.prompt });
+  };
+  try {
+    switch (st.state) {
+      case 'g_price': {
+        const price = Math.round(Number(t.replace(/[^\d]/g, '')));
+        if (!price) return reply('Narxni raqam bilan yozing, masalan: <code>1 250 000</code>');
+        return ask('g_eta', { price }, `Narx: <b>${fmtMoney(price)} so‘m</b>.\n⏱ Mahsulot qancha vaqtda keladi? (masalan: <i>3 kun</i>, <i>ertaga</i>). Kafolat va boshqa izohni ham yozishingiz mumkin.`);
+      }
+      case 'g_eta':
+        if (!t) return reply('Mahsulot qancha vaqtda kelishini yozing.');
+        await clearState(db, msg.from.id);
+        return requestAction(c, user, r.id, 'price', { price: st.data.price, comment: t.slice(0, 1000) });
+      case 'g_decline':
+        if (!t) return reply('Rad etish sababini yozing.');
+        await clearState(db, msg.from.id);
+        return requestAction(c, user, r.id, 'decline', { reason: t.slice(0, 300) });
+      case 'g_refuse':
+        if (!t) return reply('Sababni yozing.');
+        await clearState(db, msg.from.id);
+        await dropKeyboard(c, st.data.g, st.data.kb);
+        return requestAction(c, user, r.id, 'reject', { reason: t.slice(0, 300) });
+      case 'g_reopen':
+        await clearState(db, msg.from.id);
+        await dropKeyboard(c, st.data.g, st.data.kb);
+        return requestAction(c, user, r.id, 'reopen', { note: t.slice(0, 500) });
+      case 'g_note':
+        await clearState(db, msg.from.id);
+        return reply(`✍️ ${await mention(db, r.manager_id, r.manager_name)}, sotuvchi sizga yozdi ↑`);
+    }
+  } catch (err) {
+    if (err instanceof HttpError) return reply(`❌ ${esc(err.message)}`);
+    throw err;
+  }
+}
+const dropKeyboard = (c, chatId, messageId) => messageId
+  ? tg(c, 'editMessageReplyMarkup', { chat_id: chatId, message_id: messageId, reply_markup: { inline_keyboard: [] } }) : null;
+
+// Izohda savol berish: so'rovchi shu izohga javob yozadi (holat xodimning Telegram id siga bog'lanadi)
+async function askInThread(c, r, userTgId, state, html, data = {}, extra = {}) {
+  const sent = await comment(c, r, html, extra);
+  await setState(c.db, userTgId, state, { id: r.id, g: r.tg_discussion_id, root: r.tg_thread_id, prompt: sent?.result?.message_id ?? null, ...data });
+  return sent;
 }
 
 // ---------- Admin: KM kanallari ----------
@@ -674,7 +771,7 @@ async function submitNew(c, chatId, user, data, messageId, skipHistory = false) 
 }
 
 // Mijoz otkazi va «Qoniqmadim»
-const REFUSE_REASONS = ['Narx qimmat', 'Muddat uzoq', 'Boshqa joydan oldi', 'Fikridan qaytdi'];
+const REFUSE_REASONS = ['Narx qimmat', 'Muddati uzoq', 'Boshqa joydan olindi', 'Fikridan qaytdi'];
 async function doRefuse(c, chatId, user, id, reason) {
   await clearState(c.db, chatId);
   try {
@@ -865,7 +962,7 @@ async function onCallback(c, q) {
   const privateId = q.from.id;
   const user = await linkedUser(db, privateId);
   if (!user) { await answer(inGroup ? 'Avval botga shaxsiy chatda /start orqali kiring' : 'Avval /start orqali kiring', true); return; }
-  if (inGroup && !(await isKmChannel(db, chatId))) return answer();
+  if (inGroup && !(await isKmChannel(db, chatId)) && !(await isKmDiscussion(db, chatId))) return answer();
 
   const [cmd, arg, arg2] = data.split(':');
   try {
@@ -941,16 +1038,30 @@ async function onCallback(c, q) {
         return edit(c, chatId, messageId, 'So‘rov bekor qilindi.');
       }
 
-      // --- menejer: narx berish ---
-      case 'p': {
+      // --- menejer: narx berish / rad etish (izohlar ulangan bo'lsa — post izohida, aks holda shaxsiy chatda) ---
+      case 'p': case 'dc': {
         const r = await getRequest(db, arg);
         if (!r) throw new HttpError(404, 'So‘rov topilmadi');
         if (user.role !== 'cm' || r.manager_id !== user.id) throw new HttpError(403, 'Bu so‘rov sizga tegishli emas');
         if (r.status !== 'new') throw new HttpError(409, `Holat: «${STATUS_TEXT[r.status]}»`);
-        // Narx har doim shaxsiy chatda yoziladi (guruhdan bosilgan bo'lsa ham)
-        await setState(db, privateId, 'price_amount', { id: r.id });
-        await answer(inGroup ? 'Narxni bot bilan shaxsiy chatda yozing 👉' : undefined, inGroup);
-        return send(c, privateId, `№${r.id} · <b>${esc(r.model)}</b>\nNarxni yozing (so‘mda), masalan: <code>1 250 000</code>`);
+        const who = await mention(db, user.id, user.name);
+        if (cmd === 'p') {
+          if (hasThread(r)) {
+            await askInThread(c, r, privateId, 'g_price', `💰 ${who}, narxni shu izohga javob qilib yozing (so‘mda), masalan: <code>1 250 000</code>`);
+            return answer('Narxni post izohiga yozing 👇');
+          }
+          await setState(db, privateId, 'price_amount', { id: r.id });
+          await answer(inGroup ? 'Narxni bot bilan shaxsiy chatda yozing 👉' : undefined, inGroup);
+          return send(c, privateId, `№${r.id} · <b>${esc(r.model)}</b>\nNarxni yozing (so‘mda), masalan: <code>1 250 000</code>`);
+        }
+        if (hasThread(r)) {
+          await askInThread(c, r, privateId, 'g_decline', `🚫 ${who}, nima sababdan rad etyapsiz? Shu izohga javob qilib yozing.`);
+          return answer('Sababni post izohiga yozing 👇');
+        }
+        await setState(db, privateId, 'decline_reason', { id: r.id });
+        await answer(inGroup ? 'Rad etish sababini bot bilan shaxsiy chatda yozing 👉' : undefined, inGroup);
+        return send(c, privateId, `🚫 №${r.id} · <b>${esc(r.model)}</b>\nNima sababdan rad etyapsiz? Qisqacha yozing — sabab kanaldagi post izohiga tushadi.`,
+          inline([[btn('↩️ Bekor qilish', 'x')]]));
       }
       case 'a': {
         const r = await requestAction(c, user, arg, 'accept');
@@ -958,21 +1069,17 @@ async function onCallback(c, q) {
         if (!inGroup) return edit(c, chatId, messageId, card(view(r, user), user), inline(cardButtons(view(r, user), user)));
         return;
       }
-      case 'dc': { // menejer «🚫 Rad etish»: sababi shaxsiy chatda so'raladi
-        const r = await getRequest(db, arg);
-        if (!r) throw new HttpError(404, 'So‘rov topilmadi');
-        if (user.role !== 'cm' || r.manager_id !== user.id) throw new HttpError(403, 'Bu so‘rov sizga tegishli emas');
-        if (r.status !== 'new') throw new HttpError(409, `Holat: «${STATUS_TEXT[r.status]}»`);
-        await setState(db, privateId, 'decline_reason', { id: r.id });
-        await answer(inGroup ? 'Rad etish sababini bot bilan shaxsiy chatda yozing 👉' : undefined, inGroup);
-        return send(c, privateId, `🚫 №${r.id} · <b>${esc(r.model)}</b>\nNima sababdan rad etyapsiz? Qisqacha yozing — sabab kanaldagi post izohiga tushadi.`,
-          inline([[btn('↩️ Bekor qilish', 'x')]]));
-      }
       case 'pc': {
-        const st = await getState(db, chatId);
+        const st = await getState(db, privateId);
         if (st.state !== 'price_comment') return answer('Bu bosqich tugagan');
         await answer();
-        return submitPrice(c, chatId, user, { ...st.data, comment: '' });
+        return submitPrice(c, privateId, user, { ...st.data, comment: '' });
+      }
+      case 'bc': { // menejer: sotib olishni tasdiqlash — sotuvchiga «sotib olinmoqda»
+        const r = await requestAction(c, user, arg, 'confirm');
+        await answer('Tasdiqlandi ✅ Sotuvchiga xabar berildi');
+        if (inGroup) return dropKeyboard(c, chatId, messageId);
+        return edit(c, chatId, messageId, card(view(r, user), user), inline(cardButtons(view(r, user), user)));
       }
 
       // --- sotuvchi: sotib olish / rad etish; menejer: sotib olindi ---
@@ -980,10 +1087,12 @@ async function onCallback(c, q) {
         const action = { b: 'buy', d: 'purchased' }[cmd];
         const r = await requestAction(c, user, arg, action);
         await answer({ buy: 'Menejerga yuborildi ✅', purchased: 'Sotuvchiga xabar berildi ✅' }[action]);
-        if (!inGroup) return edit(c, chatId, messageId, card(view(r, user), user), inline(cardButtons(view(r, user), user)));
-        return;
+        if (inGroup) return String(chatId) !== String(r.tg_channel_id) ? dropKeyboard(c, chatId, messageId) : undefined;
+        return edit(c, chatId, messageId, card(view(r, user), user), inline(cardButtons(view(r, user), user)));
       }
       case 'r': { // «Mijoz otkaz qildi»: sababni tanlash
+        const r = await getRequest(db, arg);
+        if (!r || r.seller_id !== user.id) throw new HttpError(403, 'Bu so‘rov sizga tegishli emas');
         await answer();
         return tg(c, 'editMessageReplyMarkup', { chat_id: chatId, message_id: messageId, reply_markup: { inline_keyboard: [
           ...REFUSE_REASONS.map((x, i) => [btn(x, `rr:${arg}:${i}`)]),
@@ -995,37 +1104,66 @@ async function onCallback(c, q) {
         if (!reason) return answer();
         const r = await requestAction(c, user, arg, 'reject', { reason });
         await answer('So‘rov yopildi');
+        if (inGroup) return dropKeyboard(c, chatId, messageId);
         return edit(c, chatId, messageId, card(view(r, user), user), inline(cardButtons(view(r, user), user)));
       }
       case 'rx': {
-        await setState(db, chatId, 'refuse_reason', { id: Number(arg) });
+        const r = await getRequest(db, arg);
+        if (!r || r.seller_id !== user.id) throw new HttpError(403, 'Bu so‘rov sizga tegishli emas');
         await answer();
-        return send(c, chatId, `№${Number(arg)}: mijoz nima sababdan otkaz qildi? Qisqacha yozing.`, inline([[btn('↩️ Bekor qilish', 'x')]]));
+        if (inGroup && hasThread(r)) {
+          return askInThread(c, r, privateId, 'g_refuse', `✍️ ${await mention(db, user.id, user.name)}, mijoz nima sababdan otkaz qildi? Shu izohga javob qilib yozing.`, { kb: messageId });
+        }
+        await setState(db, privateId, 'refuse_reason', { id: Number(arg) });
+        return send(c, privateId, `№${Number(arg)}: mijoz nima sababdan otkaz qildi? Qisqacha yozing.`, inline([[btn('↩️ Bekor qilish', 'x')]]));
       }
       case 'bk': {
-        const r = view(await getRequest(db, arg), user);
+        const r = await getRequest(db, arg);
         await answer();
-        return tg(c, 'editMessageReplyMarkup', { chat_id: chatId, message_id: messageId, reply_markup: { inline_keyboard: cardButtons(r, user) } });
+        const rows = inGroup ? (r?.status === 'priced' ? sellerThreadButtons(r) : []) : cardButtons(view(r, user), user);
+        return tg(c, 'editMessageReplyMarkup', { chat_id: chatId, message_id: messageId, reply_markup: { inline_keyboard: rows } });
       }
       case 'u': { // «Qoniqmadim»
         const r = await getRequest(db, arg);
         if (!r || r.seller_id !== user.id) throw new HttpError(403, 'Bu so‘rov sizga tegishli emas');
         if (r.status !== 'priced') throw new HttpError(409, `Holat: «${STATUS_TEXT[r.status]}»`);
-        await setState(db, chatId, 'reopen_note', { id: r.id });
         await answer();
-        return send(c, chatId, `№${r.id} · <b>${esc(r.model)}</b>\nNima qoniqtirmadi? Masalan: <i>narx qimmat, boshqa hamkor kerak, tezroq kerak</i>.\nSo‘rov menejerga qaytadi.`,
+        if (inGroup && hasThread(r)) {
+          return askInThread(c, r, privateId, 'g_reopen', `🔁 ${await mention(db, user.id, user.name)}, nima qoniqtirmadi? Shu izohga javob qilib yozing yoki tugmani bosing.`,
+            { kb: messageId }, inline([[btn('⏭ Izohsiz yuborish', `un:${r.id}`)]]));
+        }
+        await setState(db, privateId, 'reopen_note', { id: r.id });
+        return send(c, privateId, `№${r.id} · <b>${esc(r.model)}</b>\nNima qoniqtirmadi? Masalan: <i>narx qimmat, boshqa hamkor kerak, tezroq kerak</i>.\nSo‘rov menejerga qaytadi.`,
           inline([[btn('⏭ Izohsiz qaytarish', `un:${r.id}`)]]));
       }
       case 'un': {
-        const st = await getState(db, chatId);
-        if (st.state !== 'reopen_note') return answer('Bu bosqich tugagan');
+        const st = await getState(db, privateId);
+        if (st.state !== 'reopen_note' && st.state !== 'g_reopen') return answer('Bu bosqich tugagan');
         await answer();
-        return doReopen(c, chatId, user, st.data.id, '');
+        if (st.state === 'g_reopen') {
+          await clearState(db, privateId);
+          await dropKeyboard(c, chatId, messageId);
+          await dropKeyboard(c, st.data.g, st.data.kb);
+          await requestAction(c, user, st.data.id, 'reopen', { note: '' });
+          return;
+        }
+        return doReopen(c, privateId, user, st.data.id, '');
       }
-      case 'w': { // muhokama: sotuvchi ↔ menejer
+      case 'wm': { // sotuvchi izohda: «Menejerga yozish»
+        const r = await getRequest(db, arg);
+        if (!r || r.seller_id !== user.id) throw new HttpError(403, 'Bu so‘rov sizga tegishli emas');
+        if (!OPEN.includes(r.status)) throw new HttpError(409, 'So‘rov yopilgan');
+        await answer();
+        return askInThread(c, r, privateId, 'g_note', `✍️ ${await mention(db, user.id, user.name)}, menejerga xabaringizni shu izohga javob qilib yozing.`);
+      }
+      case 'w': { // muhokama: sotuvchi ↔ menejer (izohlar ulanmagan bo'lsa — bot orqali)
         const r = await getRequest(db, arg);
         if (!r || (r.seller_id !== user.id && r.manager_id !== user.id)) throw new HttpError(403, 'Bu so‘rov sizga tegishli emas');
         if (!OPEN.includes(r.status)) throw new HttpError(409, 'So‘rov yopilgan');
+        if (hasThread(r)) {
+          await answer();
+          return send(c, privateId, `💬 №${r.id} bo‘yicha yozishmalar kanaldagi post izohlarida.`, inline([[{ text: '💬 Izohda ochish', url: postLink(r) }]]));
+        }
         await setState(db, privateId, 'chat_to', { id: r.id });
         await answer();
         return send(c, privateId, `💬 №${r.id} · <b>${esc(r.model)}</b>\n${user.role === 'seller' ? 'Menejerga' : 'Sotuvchiga'} xabaringizni yozing (matn, rasm yoki ovozli xabar).`,
@@ -1116,7 +1254,7 @@ async function onCallback(c, q) {
         return edit(c, chatId, messageId, res.error || res.html);
       }
       case 'x':
-        await clearState(db, chatId);
+        await clearState(db, privateId);
         await answer('Bekor qilindi');
         return edit(c, chatId, messageId, 'Bekor qilindi.');
     }

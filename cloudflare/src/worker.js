@@ -4,7 +4,7 @@
 //
 // MUHIM: vaqt ma'lumotlari (qachon yuborildi, necha daqiqada javob berildi) faqat adminga beriladi.
 
-import { handleTelegram, telegramNotify, telegramGroupSync, setupTelegram, telegramStatus, telegramHealth } from './bot.js';
+import { handleTelegram, telegramNotify, telegramPing, telegramGroupSync, setupTelegram, telegramStatus, telegramHealth } from './bot.js';
 
 const NOW = "datetime('now','+5 hours')";
 const SESSION_DAYS = 30;
@@ -83,12 +83,12 @@ const REQUEST_SELECT = `
   JOIN users s ON s.id = r.seller_id
   JOIN users m ON m.id = r.manager_id`;
 
-const TIME_FIELDS = ['created_at', 'priced_at', 'decided_at', 'purchased_at', 'updated_at', 'accepted_at', 'reopened_at',
+const TIME_FIELDS = ['buy_confirmed_at', 'created_at', 'priced_at', 'decided_at', 'purchased_at', 'updated_at', 'accepted_at', 'reopened_at',
   'accept_min', 'answer_min', 'decide_min', 'deliver_min'];
 // Sotuvchi va menejerga vaqt ma'lumotlari umuman yuborilmaydi
 function forUser(req, user) {
   if (!req || user.role === 'admin') return req;
-  const copy = { ...req, accepted: !!req.accepted_at }; // vaqtsiz belgi: menejer ko'rib chiqyapti
+  const copy = { ...req, accepted: !!req.accepted_at, confirmed: !!req.buy_confirmed_at }; // vaqtsiz belgi: menejer ko'rib chiqyapti
   for (const f of TIME_FIELDS) delete copy[f];
   return copy;
 }
@@ -118,16 +118,19 @@ async function notifyFor(c, requestId, action) {
     reopened: [r.manager_id, `Qayta so‘rov: №${r.id}`,
       `${r.model} — sotuvchi narxdan qoniqmadi (${priceLine(r.prev_price, r.prev_partner)})${r.reopen_note ? `. ${r.reopen_note}` : ''}`],
     accepted: [r.seller_id, `Ko‘rib chiqilmoqda: №${r.id}`, `${r.model} — ${r.manager_name} so‘rovni qabul qildi`],
+    confirmed: [r.seller_id, `Sotib olinmoqda: №${r.id}`, `${r.model} — ${r.manager_name} tasdiqladi, mahsulot sotib olish jarayonida`],
     purchased: [r.seller_id, `Sotib olindi: №${r.id}`, `${r.model} — ${r.manager_name} sotib oldi`],
   }[action];
-  const posted = await telegramGroupSync(c, r, action); // menejer kanalidagi post va izohlar
+  const sync = await telegramGroupSync(c, r, action); // menejer kanalidagi post va izohlar
   if (!n) return;
   const [userId, title, body] = n;
-  // Menejerga: so'rov uning kanaliga tushgan bo'lsa, bot shaxsiy chatiga takror yuborilmaydi (faqat kanalda)
-  const skipTelegram = posted && userId === r.manager_id;
+  // Menejerga: so'rov uning kanaliga tushgan bo'lsa, bot shaxsiy chatiga takror yuborilmaydi (faqat kanalda).
+  // Post izohlari (muhokama) ulangan bo'lsa — hamma ish izohlarda; sotuvchiga botda faqat qisqa eslatma + izohga havola.
+  const skipTelegram = sync?.posted && userId === r.manager_id;
   await run(c.db, 'INSERT INTO notifications (user_id, request_id, title, body) VALUES (?, ?, ?, ?)', userId, r.id, title, body);
   await sendPush(c, userId);
-  if (!skipTelegram) await telegramNotify(c, userId, r, action, title, body); // Telegram botga ham (tugmalar bilan)
+  if (sync?.thread) { if (!skipTelegram) await telegramPing(c, userId, title, body, sync.link); }
+  else if (!skipTelegram) await telegramNotify(c, userId, r, action, title, body); // Telegram botga ham (tugmalar bilan)
 }
 
 // ---------- Web Push (VAPID) ----------
@@ -475,7 +478,7 @@ export async function createRequest(c, user, body) {
   return forUser(await getRequest(db, id), user);
 }
 
-// action: price | buy | reject | purchased | reopen | accept | decline
+// action: price | buy | reject | purchased | reopen | accept | decline | confirm
 export async function requestAction(c, user, id, action, body = {}) {
   const req = await getRequest(c.db, id);
   if (!req) throw new HttpError(404, 'So‘rov topilmadi');
@@ -513,6 +516,9 @@ export async function requestAction(c, user, id, action, body = {}) {
     case 'accept': // menejer «✋ Qabul qildim»: holat o'zgarmaydi, faqat vaqt yoziladi
       if (req.accepted_at) throw new HttpError(409, 'So‘rov allaqachon qabul qilingan');
       return transition(c, req, user, { from: 'new', to: 'new', role: 'cm', action: 'accepted', stamp: 'accepted_at' });
+    case 'confirm': // menejer sotuvchining «Sotib olish» so'rovini tasdiqladi — sotib olish jarayonida
+      if (req.buy_confirmed_at) throw new HttpError(409, 'Allaqachon tasdiqlangan');
+      return transition(c, req, user, { from: 'buy', to: 'buy', role: 'cm', action: 'confirmed', stamp: 'buy_confirmed_at' });
     case 'purchased':
       return transition(c, req, user, { from: 'buy', to: 'done', role: 'cm', action: 'purchased', stamp: 'purchased_at' });
   }
