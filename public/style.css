@@ -307,6 +307,6 @@ button.btn.gold { background: linear-gradient(180deg, #f2c83a, var(--gold)); col
 .donut-legend li.sub i { width: 7px; height: 7px; border-radius: 2px; justify-self: center; }
 
 /* Admin paneli: sarlavhalar katta harflarda va qora rangda */
-#admin-body .panel h2 { text-transform: uppercase; letter-spacing: .04em; color: #000; }
-#admin-body .panel h3, #admin-body .stat-label { color: #000; }
+#admin-body .panel h2 { text-transform: uppercase; letter-spacing: .04em; color: #000; font-weight: 800; }
+#admin-body .panel h3, #admin-body .stat-label { color: #000; font-weight: 800; }
 #admin-body .stat.lead .stat-label { color: #fff; }
