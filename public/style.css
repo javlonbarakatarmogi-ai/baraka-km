@@ -305,3 +305,8 @@ button.btn.gold { background: linear-gradient(180deg, #f2c83a, var(--gold)); col
 .donut-legend li.grp { font-weight: 650; }
 .donut-legend li.sub { border-top: 0; padding: 2px 0 2px 16px; font-size: 12.5px; }
 .donut-legend li.sub i { width: 7px; height: 7px; border-radius: 2px; justify-self: center; }
+
+/* Admin paneli: sarlavhalar katta harflarda va qora rangda */
+#admin-body .panel h2 { text-transform: uppercase; letter-spacing: .04em; color: #000; }
+#admin-body .panel h3, #admin-body .stat-label { color: #000; }
+#admin-body .stat.lead .stat-label { color: #fff; }
