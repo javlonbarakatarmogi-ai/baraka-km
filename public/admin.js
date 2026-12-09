@@ -14,6 +14,7 @@ const PERIODS = [
 ];
 const SECTIONS = [
   { id: 'dashboard', title: 'Dashbord' },
+  { id: 'board', title: 'Doska' },
   { id: 'requests', title: 'So‘rovlar' },
   { id: 'users', title: 'Xodimlar' },
   { id: 'categories', title: 'Kategoriyalar' },
@@ -29,6 +30,7 @@ const A = {
   lastJson: '',
   timer: null,
   editingId: null,
+  board: { manager: '', open: new Set(), more: new Set() }, // Doska: tanlangan menejer, ochilgan kartochkalar
   detailed: new Set(), // «Batafsil» ochilgan doiralar (yangilanganda ham ochiq qoladi)
 };
 
@@ -41,7 +43,7 @@ export function renderAdmin(root, categories) {
     <div id="admin-tools"></div>
     <section id="admin-body"><div class="empty">Yuklanmoqda…</div></section>`;
   stopAdmin();
-  A.timer = setInterval(() => { if (['dashboard', 'requests'].includes(A.section)) load(true); }, REFRESH_MS);
+  A.timer = setInterval(() => { if (['dashboard', 'board', 'requests'].includes(A.section)) load(true); }, REFRESH_MS);
   show(A.section);
 }
 
@@ -64,7 +66,7 @@ function show(section) {
 // Davr tanlash (Bugun / 7 kun / ...) faqat Dashbord va So'rovlarda
 function renderTools() {
   const el = document.getElementById('admin-tools');
-  if (!['dashboard', 'requests'].includes(A.section)) { el.innerHTML = ''; return; }
+  if (!['dashboard', 'board', 'requests'].includes(A.section)) { el.innerHTML = ''; return; }
   el.innerHTML = `
     <div class="toolbar">
       <div class="seg">${PERIODS.map((p) => `<button class="${p.id === A.period ? 'on' : ''}" data-period="${p.id}">${p.title}</button>`).join('')}</div>
@@ -79,6 +81,10 @@ async function load(silent = false) {
     if (A.section === 'dashboard') {
       const data = await call('GET', `/api/admin/stats?period=${A.period}`);
       if (changed(data)) renderDashboard(data);
+    } else if (A.section === 'board') {
+      if (!A.users.length) A.users = await call('GET', '/api/admin/users');
+      const data = await call('GET', `/api/admin/requests?period=${A.period}`);
+      if (changed(data)) renderBoard(data);
     } else if (A.section === 'requests') {
       if (!A.users.length) A.users = await call('GET', '/api/admin/users');
       const q = new URLSearchParams({ period: A.period, ...A.filters });
@@ -387,6 +393,87 @@ function waiting(m) {
   if (m.waiting_price) parts.push(`<span class="pill warn">${m.waiting_price} ta narx · eng uzog‘i ${duration(m.oldest_waiting_min)}</span>`);
   if (m.waiting_purchase) parts.push(`<span class="pill">${m.waiting_purchase} ta sotib olish</span>`);
   return parts.join(' ') || '<span class="muted">—</span>';
+}
+
+// ---------- Doska: har menejer uchun buyurtmalar ustunlarda (holat bo'yicha) ----------
+const COLUMNS = [
+  { id: 'new', title: 'Yangi', hint: 'qabul qilinmagan', color: 'var(--gold)', test: (r) => r.status === 'new' && !r.accepted_at },
+  { id: 'accepted', title: 'Qabul qilindi', hint: 'narx tayyorlanmoqda', color: '#93b4f7', test: (r) => r.status === 'new' && !!r.accepted_at },
+  { id: 'priced', title: 'Narx berildi', hint: 'sotuvchi javobi kutilmoqda', color: '#1d4ed8', test: (r) => r.status === 'priced' },
+  { id: 'buy', title: 'Sotib olishda', hint: 'tasdiq va xarid', color: '#e5673b', test: (r) => r.status === 'buy' },
+  { id: 'done', title: 'Sotib olindi', hint: 'yakunlangan', color: 'var(--green)', test: (r) => r.status === 'done' },
+  { id: 'rejected', title: 'Bekor bo‘lgan', hint: 'rad etilgan', color: 'var(--red)', test: (r) => r.status === 'rejected' },
+];
+const COLUMN_LIMIT = 30; // yakunlangan ustunlarda birinchi 30 ta, qolgani «Yana» tugmasida
+
+// Kartochkadagi vaqt: ustunga qarab — qancha kutyapti yoki qachon yopildi
+function cardTime(r, col) {
+  const since = (at) => (at ? duration((Date.now() - Date.parse(at.replace(' ', 'T') + '+05:00')) / 60000) : '—');
+  if (col === 'new') return `<span class="wait">⏳ ${since(r.created_at)} kutmoqda</span>`;
+  if (col === 'accepted') return `✋ ${since(r.created_at)} oldin kelgan`;
+  if (col === 'priced') return `💵 javob vaqti: ${duration(r.answer_min)}`;
+  if (col === 'buy') return r.buy_confirmed_at ? '✅ tasdiqlandi, xarid' : '🛒 tasdiq kutilmoqda';
+  if (col === 'done') return `📦 ${dateTime(r.purchased_at)}`;
+  return `🚫 ${dateTime(r.decided_at)}`;
+}
+
+function boardCard(r, col) {
+  const open = A.board.open.has(r.id);
+  const extra = [r.color, r.memory].filter(Boolean).join(', ');
+  return `
+    <div class="kcard ${open ? 'open' : ''}" data-card="${r.id}">
+      <div class="kc-title">№${r.id} · ${esc(r.model)}</div>
+      <div class="kc-date">${dateTime(r.created_at)}</div>
+      <div class="kc-state">${cardTime(r, col)}</div>
+      <div class="kc-who">${esc(r.seller_name)} · ${esc(r.branch)}</div>
+      ${r.price != null ? `<div class="kc-price">${money(r.price)}${r.cm_comment ? ` <span>· ${esc(r.cm_comment)}</span>` : ''}</div>` : ''}
+      ${r.status === 'rejected' && r.reject_reason ? `<div class="kc-reason">Sabab: ${esc(r.reject_reason)}</div>` : ''}
+      <div class="kc-more">
+        ${extra ? `<div><b>Rang / xotira:</b> ${esc(extra)}</div>` : ''}
+        ${r.details ? `<div><b>Ma’lumot:</b> ${esc(r.details)}</div>` : ''}
+        ${r.customer ? `<div><b>Mijoz:</b> ${esc(r.customer)}</div>` : ''}
+        ${r.partner ? `<div><b>Hamkor:</b> ${esc(r.partner)}</div>` : ''}
+        ${r.reopen_count ? `<div><b>Qayta so‘ralgan:</b> ${r.reopen_count} marta${r.prev_price ? ` (oldingi narx ${money(r.prev_price)})` : ''}</div>` : ''}
+        <div><b>Bosqichlar:</b> yuborildi ${dateTime(r.created_at)}${r.priced_at ? ` → narx ${dateTime(r.priced_at)}` : ''}${r.decided_at ? ` → qaror ${dateTime(r.decided_at)}` : ''}${r.purchased_at ? ` → sotib olindi ${dateTime(r.purchased_at)}` : ''}</div>
+      </div>
+      <div class="kc-foot"><span title="${esc(r.category)}">${esc(r.category)}</span><button class="kc-dots" type="button" title="Batafsil">•••</button></div>
+    </div>`;
+}
+
+function renderBoard(list) {
+  const openCount = (id) => list.filter((r) => r.manager_id === id && ['new', 'priced', 'buy'].includes(r.status)).length;
+  // Menejerlar: ochiq buyurtmasi ko'pi oldinda
+  const cms = A.users.filter((u) => u.role === 'cm' && u.active).sort((a, b) => openCount(b.id) - openCount(a.id) || a.name.localeCompare(b.name));
+  if (!cms.some((m) => String(m.id) === String(A.board.manager))) A.board.manager = cms[0] ? String(cms[0].id) : '';
+  const mine = list.filter((r) => String(r.manager_id) === A.board.manager);
+  body().innerHTML = `
+    <div class="kmgr">${cms.map((m) => `
+      <button class="kmgr-btn ${String(m.id) === A.board.manager ? 'on' : ''}" data-mgr="${m.id}">${esc(m.name)}
+        <span class="kbadge">${openCount(m.id)}</span></button>`).join('')}
+    </div>
+    <div class="kboard">${COLUMNS.map((col) => {
+      const items = mine.filter(col.test);
+      const limit = A.board.more.has(col.id) ? items.length : COLUMN_LIMIT;
+      return `
+      <section class="kcol" style="--col:${col.color}">
+        <header><span class="kc-name" title="${col.hint}">${col.title}</span><span class="kbadge">${items.length}</span></header>
+        <div class="kcol-body">
+          ${items.slice(0, limit).map((r) => boardCard(r, col.id)).join('') || '<div class="kempty">—</div>'}
+          ${items.length > limit ? `<button class="btn small light kmore" data-more="${col.id}">Yana ${items.length - limit} ta</button>` : ''}
+        </div>
+      </section>`;
+    }).join('')}
+    </div>`;
+  body().querySelectorAll('[data-mgr]').forEach((b) => b.addEventListener('click', () => {
+    A.board.manager = b.dataset.mgr; A.lastJson = ''; renderBoard(list);
+  }));
+  body().querySelectorAll('[data-card]').forEach((c) => c.addEventListener('click', () => {
+    const id = Number(c.dataset.card);
+    if (c.classList.toggle('open')) A.board.open.add(id); else A.board.open.delete(id);
+  }));
+  body().querySelectorAll('[data-more]').forEach((b) => b.addEventListener('click', () => {
+    A.board.more.add(b.dataset.more); renderBoard(list);
+  }));
 }
 
 // ---------- So'rovlar (vaqtlar bilan) ----------

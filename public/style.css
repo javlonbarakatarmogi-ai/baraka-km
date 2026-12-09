@@ -310,3 +310,38 @@ button.btn.gold { background: linear-gradient(180deg, #f2c83a, var(--gold)); col
 #admin-body .panel h2 { text-transform: uppercase; letter-spacing: .04em; color: #000; font-weight: 800; }
 #admin-body .panel h3, #admin-body .stat-label { color: #000; font-weight: 800; }
 #admin-body .stat.lead .stat-label { color: #fff; }
+
+/* ---------- Doska (buyurtmalar ustunlarda, har menejer uchun) ---------- */
+.kmgr { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 16px; }
+.kmgr-btn { display: inline-flex; align-items: center; gap: 8px; border: 1px solid var(--line); background: var(--card); color: var(--text);
+  border-radius: 999px; padding: 7px 8px 7px 14px; font: inherit; font-size: 14px; font-weight: 600; cursor: pointer; }
+.kmgr-btn:hover { border-color: var(--navy-100); background: var(--navy-50); }
+.kmgr-btn.on { background: var(--navy); border-color: var(--navy); color: #fff; }
+.kmgr-btn.on .kbadge { background: rgba(255, 255, 255, .18); color: #fff; border-color: transparent; }
+.kbadge { display: inline-block; min-width: 26px; text-align: center; padding: 1px 8px; border-radius: 6px; font-size: 13px; font-weight: 700;
+  background: var(--card); border: 1px solid var(--line); color: var(--text); font-variant-numeric: tabular-nums; }
+.kboard { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(190px, 1fr); gap: 14px; overflow-x: auto; padding-bottom: 8px; align-items: start; }
+.kcol { min-width: 0; }
+.kcol header { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 12px 4px 12px; border-top: 3px solid var(--col); margin-bottom: 8px; }
+.kc-name { font-weight: 800; color: #000; font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.kcol-body { display: flex; flex-direction: column; gap: 10px; }
+.kempty { color: var(--muted); text-align: center; padding: 18px 0; }
+.kcard { background: var(--card); border: 1px solid var(--line); border-radius: 8px; box-shadow: var(--shadow); cursor: pointer; transition: border-color .12s; }
+.kcard:hover { border-color: var(--navy-100); }
+.kcard > div:not(.kc-foot):not(.kc-more) { padding: 0 14px; }
+.kc-title { color: #1d4ed8; font-weight: 600; font-size: 14.5px; line-height: 1.35; padding-top: 12px !important; margin-bottom: 4px; }
+.kc-date { font-size: 12.5px; color: var(--text); }
+.kc-state { font-size: 12.5px; color: var(--muted); margin-bottom: 3px; }
+.kc-state .wait { color: var(--amber); font-weight: 600; }
+.kc-who { font-size: 12.5px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.kc-price { font-size: 13px; font-weight: 700; color: var(--navy-900); margin-top: 3px; }
+.kc-price span { font-weight: 400; color: var(--muted); }
+.kc-reason { font-size: 12.5px; color: var(--red); margin-top: 3px; }
+.kc-more { display: none; font-size: 12.5px; color: var(--text); padding: 8px 14px 0; line-height: 1.5; }
+.kcard.open .kc-more { display: block; }
+.kc-foot { display: flex; align-items: stretch; justify-content: space-between; border-top: 1px solid var(--line-soft); margin-top: 10px; }
+.kc-foot span { font-size: 12.5px; color: var(--muted); padding: 9px 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.kc-dots { border: 0; border-left: 1px solid var(--line-soft); background: none; color: var(--muted); padding: 0 14px; cursor: pointer; font-size: 14px; letter-spacing: 1px; }
+.kcard.open .kc-dots { color: var(--navy); }
+.kmore { align-self: center; }
+main:has(.kboard) { max-width: none; } /* doska — butun ekran kengligida */
