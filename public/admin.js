@@ -426,7 +426,8 @@ function boardCard(r, col) {
       <div class="kc-date">${dateTime(r.created_at)}</div>
       <div class="kc-state">${cardTime(r, col)}</div>
       <div class="kc-who">${esc(r.seller_name)} · ${esc(r.branch)}</div>
-      ${r.price != null ? `<div class="kc-price">${money(r.price)}${r.cm_comment ? ` <span>· ${esc(r.cm_comment)}</span>` : ''}</div>` : ''}
+      ${r.price != null ? `<div class="kc-price">${money(r.price)}${r.cm_comment && col !== 'buy' ? ` <span>· ${esc(r.cm_comment)}</span>` : ''}</div>` : ''}
+      ${col === 'buy' && r.cm_comment ? `<div class="kc-eta">⏱ Keladi: ${esc(r.cm_comment)}</div>` : ''}
       ${r.status === 'rejected' && r.reject_reason ? `<div class="kc-reason">Sabab: ${esc(r.reject_reason)}</div>` : ''}
       <div class="kc-more">
         ${extra ? `<div><b>Rang / xotira:</b> ${esc(extra)}</div>` : ''}
