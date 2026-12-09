@@ -295,4 +295,8 @@ a = await api(`/api/requests/${idS}/reject`, { method: 'POST', token: ts, body: 
 check('saytdan rad etish (sababsiz) ishlaydi', a.status === 200 && a.data.status === 'rejected', a);
 a = await api('/api/admin/stats?period=all', { token: ta });
 check('admin stats: filiallar va qabul vaqti', a.status === 200 && Array.isArray(a.data.branches) && 'avg_accept_min' in a.data.totals, a.data.totals);
+const cats = a.data.categories || [];
+check('admin stats: kategoriyalar kesimi (jami = umumiy, holatlar yig‘indisi to‘g‘ri)', cats.length > 0
+  && cats.reduce((n, x) => n + x.total, 0) === a.data.totals.total
+  && cats.every((x) => x.bought + x.rejected + x.open === x.total && typeof x.name === 'string'), cats);
 done();

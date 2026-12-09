@@ -104,7 +104,7 @@ const body = () => document.getElementById('admin-body');
 const pct = (a, b) => (b ? Math.round((a / b) * 100) : 0);
 
 // ---------- Dashbord ----------
-function renderDashboard({ totals: t, managers, sellers }) {
+function renderDashboard({ totals: t, managers, sellers, branches = [], categories = [] }) {
   const bought = t.buy + t.done;            // sotuvchi "Sotib olish"ni bosgan
   const open = t.new + t.priced;            // hali yakunlanmagan
   const decided = bought + t.rejected;
@@ -135,6 +135,8 @@ function renderDashboard({ totals: t, managers, sellers }) {
           <span><i class="seg-open"></i>Jarayonda — <b>${open}</b> (${pct(open, t.total)}%)</span>
         </div>` : '<div class="hint">Bu davrda so‘rov yo‘q</div>'}
     </div>
+
+    ${t.total ? breakdowns(t, categories, branches, sellers) : ''}
 
     <div class="panel">
       <h2>Kategoriya menejerlari</h2>
@@ -179,6 +181,7 @@ function renderDashboard({ totals: t, managers, sellers }) {
       </table></div>
     </div>`;
 
+  bindDonuts(body());
   body().querySelectorAll('[data-manager]').forEach((tr) => tr.addEventListener('click', () => {
     A.filters = { manager: tr.dataset.manager, seller: '', status: '' };
     show('requests');
@@ -187,6 +190,138 @@ function renderDashboard({ totals: t, managers, sellers }) {
     A.filters = { manager: '', seller: tr.dataset.seller, status: '' };
     show('requests');
   }));
+}
+
+// ---------- Diagrammalar: kategoriyalar, filiallar, xodimlar kesimida ----------
+// Kategoriya ranglari sayt uslubida (ko'k, oltin, firuza, marjon, binafsha, yashil, pushti) — rang-ko'rlik tekshiruvidan o'tgan.
+// Rang kategoriyaga biriktiriladi (jami so'rovlar bo'yicha eng katta 7 tasi) — barcha doiralarda bir kategoriya bir xil rangda.
+const PALETTE = ['#1d4ed8', '#e8a500', '#0f9f8f', '#e5673b', '#6a4ce2', '#2f9e44', '#d6538f'];
+const OTHER_COLOR = '#c3c9d6';
+const TOP = PALETTE.length;
+
+// items: [{ key, name, value, color }] → bir doirada; kichiklari «Boshqalar» ga yig'iladi
+function foldItems(rows, field, colorOf) {
+  const items = [];
+  let other = 0, otherN = 0;
+  for (const r of rows) {
+    if (!r[field]) continue;
+    const color = colorOf(r);
+    if (color) items.push({ name: r.name, value: r[field], color });
+    else { other += r[field]; otherN++; }
+  }
+  items.sort((a, b) => b.value - a.value);
+  if (other) items.push({ name: `Boshqalar (${otherN} ta)`, value: other, color: OTHER_COLOR });
+  return items;
+}
+
+// SVG halqa: har bo'lak orasida 2px oq tirqish; bo'lak ustiga kelinsa markazda nomi, soni va foizi
+function donut(title, items, centerLabel, cls = '') {
+  const total = items.reduce((n, x) => n + x.value, 0);
+  const R = 70, W = 24, C = 2 * Math.PI * R, GAP = items.length > 1 ? 2 : 0;
+  let off = 0;
+  const arcs = items.map((x) => {
+    const len = (x.value / total) * C;
+    const a = `<circle class="arc" r="${R}" cx="90" cy="90" fill="none" stroke="${x.color}" stroke-width="${W}"
+      stroke-dasharray="${Math.max(len - GAP, 0.5)} ${C}" stroke-dashoffset="${-off}"
+      data-name="${esc(x.name)}" data-value="${x.value}" data-pct="${pct(x.value, total)}"><title>${esc(x.name)}: ${x.value} ta (${pct(x.value, total)}%)</title></circle>`;
+    off += len;
+    return a;
+  }).join('');
+  return `
+    <div class="donut-card ${cls}">
+      <h3>${title}</h3>
+      ${total ? `
+      <div class="donut" data-total="${total}" data-label="${esc(centerLabel)}">
+        <svg viewBox="0 0 180 180" role="img" aria-label="${esc(title)}: ${total} ta">
+          <g transform="rotate(-90 90 90)">${arcs}</g>
+        </svg>
+        <div class="donut-center"><b>${total}</b><span>${esc(centerLabel)}</span></div>
+      </div>
+      <ul class="donut-legend">${items.map((x) => `
+        <li><i style="background:${x.color}"></i><span class="nm" title="${esc(x.name)}">${esc(x.name)}</span><b>${x.value}</b><span class="pc">${pct(x.value, total)}%</span></li>`).join('')}
+      </ul>` : '<div class="hint donut-empty">Bu davrda yo‘q</div>'}
+    </div>`;
+}
+
+function bindDonuts(root) {
+  root.querySelectorAll('.donut').forEach((d) => {
+    const center = d.querySelector('.donut-center');
+    const reset = () => { center.innerHTML = `<b>${d.dataset.total}</b><span>${esc(d.dataset.label)}</span>`; d.classList.remove('hover'); };
+    d.querySelectorAll('.arc').forEach((a) => {
+      a.addEventListener('mouseenter', () => {
+        d.classList.add('hover');
+        d.querySelectorAll('.arc').forEach((x) => x.classList.toggle('on', x === a));
+        center.innerHTML = `<b>${a.dataset.value}</b><span>${esc(a.dataset.name)} · ${a.dataset.pct}%</span>`;
+      });
+      a.addEventListener('mouseleave', () => { d.querySelectorAll('.arc').forEach((x) => x.classList.remove('on')); reset(); });
+    });
+  });
+}
+
+// Gorizontal chiziqlar ro'yxati: nom — chiziq — qiymat
+function barList(rows, valueOf, labelOf, subOf = () => '') {
+  const max = Math.max(...rows.map(valueOf), 0) || 1;
+  return `<ul class="bars">${rows.map((r) => `
+    <li><span class="nm" title="${esc(r.name)}">${esc(r.name)}${subOf(r) ? `<small>${subOf(r)}</small>` : ''}</span>
+      <span class="track"><span class="fill" style="width:${Math.max((valueOf(r) / max) * 100, 1.5)}%"></span></span>
+      <b>${labelOf(r)}</b></li>`).join('')}</ul>`;
+}
+
+function breakdowns(t, categories, branches, sellers) {
+  const topIds = new Map(categories.slice(0, TOP).map((c, i) => [c.id, PALETTE[i]]));
+  const catColor = (c) => topIds.get(c.id);
+  const bought = t.buy + t.done, open = t.new + t.priced;
+  const timed = categories.filter((c) => c.avg_answer_min != null).sort((a, b) => b.avg_answer_min - a.avg_answer_min);
+  const branchColors = new Map(branches.slice(0, TOP).map((b, i) => [b.branch, PALETTE[i]]));
+  const activeSellers = sellers.filter((s) => s.total);
+  return `
+    <div class="panel">
+      <h2>Kategoriyalar kesimida</h2>
+      <div class="donut-grid">
+        ${donut('Jami so‘rovlar', foldItems(categories, 'total', catColor), 'jami so‘rov', 'lead')}
+        ${donut('Sotib olindi', foldItems(categories, 'bought', catColor), 'sotib olindi', 'good')}
+        ${donut('Rad etildi', foldItems(categories, 'rejected', catColor), 'rad etildi', 'bad')}
+        ${donut('Jarayonda', foldItems(categories, 'open', catColor), 'jarayonda')}
+      </div>
+      <details class="all-cats">
+        <summary>Barcha kategoriyalar — ${categories.length} ta (son va foiz)</summary>
+        <div class="table-wrap"><table class="grid">
+          <thead><tr><th>Kategoriya</th><th class="num">Jami</th><th class="num">Sotib olindi</th><th class="num">Rad etildi</th>
+            <th class="num">Jarayonda</th><th class="num">O‘rtacha javob</th><th class="num">O‘rtacha yetkazish</th></tr></thead>
+          <tbody>${categories.map((c) => `<tr>
+            <td><i class="dot" style="background:${catColor(c) || OTHER_COLOR}"></i>${esc(c.name)}</td>
+            <td class="num"><b>${c.total}</b> <span class="muted">${pct(c.total, t.total)}%</span></td>
+            <td class="num">${c.bought} <span class="muted">${pct(c.bought, bought)}%</span></td>
+            <td class="num">${c.rejected} <span class="muted">${pct(c.rejected, t.rejected)}%</span></td>
+            <td class="num">${c.open} <span class="muted">${pct(c.open, open)}%</span></td>
+            <td class="num">${duration(c.avg_answer_min)}</td>
+            <td class="num">${duration(c.avg_deliver_min)}</td></tr>`).join('')}
+          </tbody>
+        </table></div>
+      </details>
+    </div>
+
+    <div class="panel">
+      <h2>O‘rtacha javob vaqti — kategoriyalar kesimida</h2>
+      <div class="hint">So‘rov yuborilgandan narx berilguncha. Eng sekinlari yuqorida.</div>
+      ${timed.length ? barList(timed, (c) => c.avg_answer_min, (c) => duration(c.avg_answer_min),
+        (c) => (c.avg_deliver_min != null ? `yetkazish: ${duration(c.avg_deliver_min)}` : '')) : '<div class="hint">Bu davrda narx berilmagan</div>'}
+    </div>
+
+    <div class="split">
+      <div class="panel">
+        <h2>Filiallar kesimida</h2>
+        <div class="donut-grid one">
+          ${donut('Murojaatlar soni', foldItems(branches.map((b) => ({ ...b, name: b.branch })), 'total', (b) => branchColors.get(b.branch)), 'murojaat')}
+        </div>
+      </div>
+      <div class="panel">
+        <h2>Xodimlar kesimida</h2>
+        <div class="hint">Sotuvchi maslahatchilar — murojaatlar soni</div>
+        ${activeSellers.length ? barList(activeSellers, (s) => s.total, (s) => s.total,
+          (s) => `${esc(s.branch)} · sotib olindi ${s.bought} · rad ${s.rejected}`) : '<div class="hint">Bu davrda murojaat yo‘q</div>'}
+      </div>
+    </div>`;
 }
 
 function waiting(m) {

@@ -285,7 +285,7 @@ async function periodStart(db, period) {
 
 async function stats(db, period) {
   const from = await periodStart(db, period);
-  const [totals, managers, sellers, branches] = await db.batch([
+  const [totals, managers, sellers, branches, categories] = await db.batch([
     db.prepare(`
       SELECT COUNT(*) AS total,
              COALESCE(SUM(status = 'new'), 0) AS new,
@@ -335,8 +335,20 @@ async function stats(db, period) {
              AVG(${MIN('created_at', 'priced_at')}) AS avg_answer_min
       FROM requests WHERE created_at >= ?
       GROUP BY branch ORDER BY total DESC, branch`).bind(from),
+    // Kategoriyalar kesimida (dashbord diagrammalari uchun)
+    db.prepare(`
+      SELECT c.id, c.name, c.parent, COUNT(*) AS total,
+             COALESCE(SUM(r.status IN ('buy','done')), 0) AS bought,
+             COALESCE(SUM(r.status = 'rejected'), 0) AS rejected,
+             COALESCE(SUM(r.status IN ('new','priced')), 0) AS open,
+             AVG(${MIN('r.created_at', 'r.priced_at')}) AS avg_answer_min,
+             AVG(${MIN('r.decided_at', 'r.purchased_at')}) AS avg_deliver_min
+      FROM requests r JOIN categories c ON c.id = r.category_id
+      WHERE r.created_at >= ?
+      GROUP BY c.id ORDER BY total DESC, c.name`).bind(from),
   ]);
-  return { period, from, totals: totals.results[0], managers: managers.results, sellers: sellers.results, branches: branches.results };
+  return { period, from, totals: totals.results[0], managers: managers.results, sellers: sellers.results,
+    branches: branches.results, categories: categories.results };
 }
 
 async function adminRequests(db, q) {
