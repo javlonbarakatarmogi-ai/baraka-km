@@ -4,6 +4,7 @@
 //
 // MUHIM: vaqt ma'lumotlari (qachon yuborildi, necha daqiqada javob berildi) faqat adminga beriladi.
 
+import { serveStatic } from './static.js';
 import { handleTelegram, telegramNotify, telegramPing, telegramGroupSync, setupTelegram, telegramStatus, telegramHealth } from './bot.js';
 
 const NOW = "datetime('now','+5 hours')";
@@ -589,13 +590,13 @@ export default {
   async scheduled(event, env, ctx) {
     ctx.waitUntil(telegramHealth({ db: env.DB, env, ctx }));
   },
-  // Sayt fayllari (public/) shu yerga kelmaydi — ularni Cloudflare to'g'ridan-to'g'ri beradi.
+  // Sayt fayllari (public/) ham shu yerdan beriladi — src/static.js (kod ichiga joylangan)
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
     const c = { db: env.DB, env, ctx, request };
     // Telegram bot xabarlari (webhook)
     if (url.pathname === '/telegram/webhook' && request.method === 'POST') return handleTelegram(c);
-    if (!url.pathname.startsWith('/api/')) return json({ error: 'Topilmadi' }, 404);
+    if (!url.pathname.startsWith('/api/')) return serveStatic(request, url.pathname) || json({ error: 'Topilmadi' }, 404);
     try {
       let body = {};
       if (request.method === 'POST') {
