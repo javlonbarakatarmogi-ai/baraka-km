@@ -29,6 +29,7 @@ const A = {
   lastJson: '',
   timer: null,
   editingId: null,
+  detailed: new Set(), // «Batafsil» ochilgan doiralar (yangilanganda ham ochiq qoladi)
 };
 
 export function renderAdmin(root, categories) {
@@ -215,12 +216,30 @@ function groupByParent(categories) {
   return [...map.values()].sort((a, b) => b.total - a.total || a.name.localeCompare(b.name));
 }
 
-// Ota kategoriyalar doirasi: bo'lak — ota kategoriya, ro'yxatda har biri ostida ichki kategoriyalari
+// Ota kategoriyalar doirasi. Birlamchi: bo'lak va ro'yxat — ota kategoriyalar.
+// «Batafsil»: bo'laklar — ichki (bola) kategoriyalar (ota kategoriya rangida), ro'yxatda ota ostida bolalari.
 function parentDonut(title, groups, field, colorOf, centerLabel, cls) {
-  const items = groups.filter((g) => g[field]).map((g) => ({ name: g.name, value: g[field], color: colorOf(g),
-    children: g.children.filter((c) => c[field]).sort((a, b) => b[field] - a[field]).map((c) => ({ name: c.name, value: c[field] })) }))
+  const parents = groups.filter((g) => g[field]).map((g) => ({ name: g.name, value: g[field], color: colorOf(g),
+    children: g.children.filter((c) => c[field]).sort((a, b) => b[field] - a[field] || a.name.localeCompare(b.name))
+      .map((c) => ({ name: c.name, value: c[field], color: colorOf(g) })) }))
     .sort((a, b) => b.value - a.value);
-  return donut(title, items, centerLabel, cls);
+  const total = parents.reduce((n, x) => n + x.value, 0);
+  if (!total) return donut(title, [], centerLabel, cls);
+  const open = A.detailed.has(title);
+  const row = (x, sub) => `<li class="${sub ? 'sub' : ''}"><i style="background:${x.color}"></i><span class="nm" title="${esc(x.name)}">${esc(x.name)}</span><b>${x.value}</b><span class="pc">${pct(x.value, total)}%</span></li>`;
+  return `
+    <div class="donut-card ${cls} ${open ? 'detailed' : ''}" data-key="${esc(title)}">
+      <div class="dc-head"><h3>${title}</h3>
+        <button class="btn small light dc-toggle" type="button">${open ? 'Qisqacha ▴' : 'Batafsil ▾'}</button></div>
+      <div class="v-sum">
+        ${ring(title, parents, total, centerLabel)}
+        <ul class="donut-legend">${parents.map((x) => row(x)).join('')}</ul>
+      </div>
+      <div class="v-det">
+        ${ring(title, parents.flatMap((x) => x.children), total, centerLabel)}
+        <ul class="donut-legend">${parents.map((x) => `<li class="grp"><i style="background:${x.color}"></i><span class="nm" title="${esc(x.name)}">${esc(x.name)}</span><b>${x.value}</b><span class="pc">${pct(x.value, total)}%</span></li>${x.children.map((ch) => row(ch, true)).join('')}`).join('')}</ul>
+      </div>
+    </div>`;
 }
 
 // items: [{ key, name, value, color }] → bir doirada; kichiklari «Boshqalar» ga yig'iladi
@@ -241,6 +260,18 @@ function foldItems(rows, field, colorOf) {
 // SVG halqa: har bo'lak orasida 2px oq tirqish; bo'lak ustiga kelinsa markazda nomi, soni va foizi
 function donut(title, items, centerLabel, cls = '') {
   const total = items.reduce((n, x) => n + x.value, 0);
+  return `
+    <div class="donut-card ${cls}">
+      <h3>${title}</h3>
+      ${total ? `
+      ${ring(title, items, total, centerLabel)}
+      <ul class="donut-legend">${items.map((x) => `
+        <li><i style="background:${x.color}"></i><span class="nm" title="${esc(x.name)}">${esc(x.name)}</span><b>${x.value}</b><span class="pc">${pct(x.value, total)}%</span></li>`).join('')}
+      </ul>` : '<div class="hint donut-empty">Bu davrda yo‘q</div>'}
+    </div>`;
+}
+
+function ring(title, items, total, centerLabel) {
   const R = 70, W = 24, C = 2 * Math.PI * R, GAP = items.length > 1 ? 2 : 0;
   let off = 0;
   const arcs = items.map((x) => {
@@ -252,23 +283,21 @@ function donut(title, items, centerLabel, cls = '') {
     return a;
   }).join('');
   return `
-    <div class="donut-card ${cls}">
-      <h3>${title}</h3>
-      ${total ? `
       <div class="donut" data-total="${total}" data-label="${esc(centerLabel)}">
         <svg viewBox="0 0 180 180" role="img" aria-label="${esc(title)}: ${total} ta">
           <g transform="rotate(-90 90 90)">${arcs}</g>
         </svg>
         <div class="donut-center"><b>${total}</b><span>${esc(centerLabel)}</span></div>
-      </div>
-      <ul class="donut-legend">${items.map((x) => `
-        <li><i style="background:${x.color}"></i><span class="nm" title="${esc(x.name)}">${esc(x.name)}</span><b>${x.value}</b><span class="pc">${pct(x.value, total)}%</span></li>${(x.children || []).map((ch) => `
-        <li class="sub"><i></i><span class="nm" title="${esc(ch.name)}">${esc(ch.name)}</span><b>${ch.value}</b><span class="pc">${pct(ch.value, total)}%</span></li>`).join('')}`).join('')}
-      </ul>` : '<div class="hint donut-empty">Bu davrda yo‘q</div>'}
-    </div>`;
+      </div>`;
 }
 
 function bindDonuts(root) {
+  root.querySelectorAll('.dc-toggle').forEach((b) => b.addEventListener('click', () => {
+    const card = b.closest('.donut-card');
+    const open = card.classList.toggle('detailed');
+    if (open) A.detailed.add(card.dataset.key); else A.detailed.delete(card.dataset.key);
+    b.textContent = open ? 'Qisqacha ▴' : 'Batafsil ▾';
+  }));
   root.querySelectorAll('.donut').forEach((d) => {
     const center = d.querySelector('.donut-center');
     const reset = () => { center.innerHTML = `<b>${d.dataset.total}</b><span>${esc(d.dataset.label)}</span>`; d.classList.remove('hover'); };
@@ -304,7 +333,7 @@ function breakdowns(t, categories, branches, sellers) {
   return `
     <div class="panel">
       <h2>Kategoriyalar kesimida</h2>
-      <div class="hint">Doirada — ota kategoriyalar; ro‘yxatda har birining ostida ichki kategoriyalari.</div>
+      <div class="hint">Ota kategoriyalar bo‘yicha. «Batafsil» bosilsa — ichki (bola) kategoriyalar.</div>
       <div class="donut-grid">
         ${parentDonut('Jami so‘rovlar', groups, 'total', groupColor, 'jami so‘rov', 'lead')}
         ${parentDonut('Sotib olindi', groups, 'bought', groupColor, 'sotib olindi', 'good')}

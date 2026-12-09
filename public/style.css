@@ -296,6 +296,12 @@ button.btn.gold { background: linear-gradient(180deg, #f2c83a, var(--gold)); col
 .split > .panel { margin-bottom: 0 !important; }
 @media (max-width: 880px) { .split { grid-template-columns: 1fr; } }
 .split + .panel { margin-bottom: 18px; }
-.donut-legend li.sub { border-top: 0; padding: 1px 0 1px 18px; font-size: 12px; color: var(--muted); }
-.donut-legend li.sub i { background: none; }
-.donut-legend li.sub b { font-weight: 600; color: var(--muted); }
+/* «Batafsil»: bola kategoriyalar */
+.dc-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 12px; }
+.dc-head h3 { margin: 0; }
+.dc-toggle { white-space: nowrap; }
+.donut-card .v-det, .donut-card.detailed .v-sum { display: none; }
+.donut-card.detailed .v-det { display: block; }
+.donut-legend li.grp { font-weight: 650; }
+.donut-legend li.sub { border-top: 0; padding: 2px 0 2px 16px; font-size: 12.5px; }
+.donut-legend li.sub i { width: 7px; height: 7px; border-radius: 2px; justify-self: center; }
