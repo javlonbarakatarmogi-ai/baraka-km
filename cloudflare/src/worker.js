@@ -68,6 +68,7 @@ const STATUS_TEXT = {
   buy: 'Sotib olish so‘raldi',
   done: 'Sotib olindi',
   rejected: 'Rad etildi',
+  branch: 'Boshqa filialda bor',
 };
 const ROLES = ['seller', 'cm', 'admin'];
 
@@ -118,6 +119,7 @@ async function notifyFor(c, requestId, action) {
     declined: [r.seller_id, `Menejer rad etdi: №${r.id}`, `${r.model} — ${r.manager_name} rad etdi${r.reject_reason ? `. Sabab: ${r.reject_reason}` : ''}`],
     buy: [r.manager_id, `Sotib olish kerak: №${r.id}`, `${r.model} — ${r.branch} uchun buyurtma bering`],
     buy_auto: [r.manager_id, `Sotib olish kerak: №${r.id}`, `${r.model} — ${r.branch} uchun buyurtma bering (avtomatik tasdiqlandi)`],
+    branch: [r.seller_id, `Boshqa filialda bor: №${r.id}`, `${r.model} — ${r.other_branch} filialida bor. ${r.manager_name}dan so‘rab oling`],
     rejected: [r.manager_id, `Rad etildi: №${r.id}`, `${r.model} — ${r.seller_name} rad etdi${r.reject_reason ? `. Sabab: ${r.reject_reason}` : ''}`],
     reopened: [r.manager_id, `Qayta so‘rov: №${r.id}`,
       `${r.model} — sotuvchi narxdan qoniqmadi (${priceLine(r.prev_price, r.prev_partner)})${r.reopen_note ? `. ${r.reopen_note}` : ''}`],
@@ -300,6 +302,7 @@ async function stats(db, period) {
              COALESCE(SUM(status = 'buy'), 0) AS buy,
              COALESCE(SUM(status = 'done'), 0) AS done,
              COALESCE(SUM(status = 'rejected'), 0) AS rejected,
+             COALESCE(SUM(status = 'branch'), 0) AS other_branch,
              AVG(${MIN('created_at', 'priced_at')}) AS avg_answer_min,
              AVG(${MIN('decided_at', 'purchased_at')}) AS avg_deliver_min,
              AVG(${MIN('created_at', 'accepted_at')}) AS avg_accept_min,
@@ -316,6 +319,7 @@ async function stats(db, period) {
              COALESCE(SUM(r.status IN ('buy','done')), 0) AS bought,
              COALESCE(SUM(r.status = 'done'), 0) AS done,
              COALESCE(SUM(r.status = 'rejected'), 0) AS rejected,
+             COALESCE(SUM(r.status = 'branch'), 0) AS other_branch,
              COALESCE(SUM(r.status = 'new'), 0) AS waiting_price,
              COALESCE(SUM(r.status = 'buy'), 0) AS waiting_purchase,
              MAX(CASE WHEN r.status = 'new' THEN ${MIN('r.created_at', NOW)} END) AS oldest_waiting_min,
@@ -330,6 +334,7 @@ async function stats(db, period) {
              COALESCE(SUM(r.status IN ('buy','done')), 0) AS bought,
              COALESCE(SUM(r.status = 'rejected'), 0) AS rejected,
              COALESCE(SUM(r.status IN ('new','priced')), 0) AS open,
+             COALESCE(SUM(r.status = 'branch'), 0) AS other_branch,
              AVG(${MIN('r.priced_at', 'r.decided_at')}) AS avg_decide_min
       FROM users u LEFT JOIN requests r ON r.seller_id = u.id AND r.created_at >= ?
       WHERE u.role = 'seller'
@@ -339,6 +344,7 @@ async function stats(db, period) {
              COALESCE(SUM(status IN ('buy','done')), 0) AS bought,
              COALESCE(SUM(status = 'rejected'), 0) AS rejected,
              COALESCE(SUM(status IN ('new','priced')), 0) AS open,
+             COALESCE(SUM(status = 'branch'), 0) AS other_branch,
              AVG(${MIN('created_at', 'priced_at')}) AS avg_answer_min
       FROM requests WHERE created_at >= ?
       GROUP BY branch ORDER BY total DESC, branch`).bind(from),
@@ -348,6 +354,7 @@ async function stats(db, period) {
              COALESCE(SUM(r.status IN ('buy','done')), 0) AS bought,
              COALESCE(SUM(r.status = 'rejected'), 0) AS rejected,
              COALESCE(SUM(r.status IN ('new','priced')), 0) AS open,
+             COALESCE(SUM(r.status = 'branch'), 0) AS other_branch,
              AVG(${MIN('r.created_at', 'r.priced_at')}) AS avg_answer_min,
              AVG(${MIN('r.decided_at', 'r.purchased_at')}) AS avg_deliver_min
       FROM requests r JOIN categories c ON c.id = r.category_id
@@ -479,7 +486,7 @@ async function api(c, method, path, body, user, query) {
 
   if (method === 'POST' && path === '/api/requests') return createRequest(c, user, body);
 
-  const m = path.match(/^\/api\/requests\/(\d+)\/(price|buy|reject|purchased|reopen|accept|decline|confirm)$/);
+  const m = path.match(/^\/api\/requests\/(\d+)\/(price|buy|reject|purchased|reopen|accept|decline|confirm|branch)$/);
   if (method === 'POST' && m) return requestAction(c, user, m[1], m[2], body);
   throw new HttpError(404, 'Topilmadi');
 }
@@ -541,6 +548,13 @@ export async function requestAction(c, user, id, action, body = {}) {
         from: 'new', to: 'rejected', role: 'cm', action: 'declined', stamp: 'decided_at',
         fields: { reject_reason: text(body.reason, 300) },
       });
+    case 'branch': { // menejer «📍 Boshqa filialda bor»: filial nomi majburiy, so'rov yopiladi
+      const name = text(body.branch, 100);
+      if (!name) throw new HttpError(400, 'Qaysi filialda borligini yozing');
+      return transition(c, req, user, {
+        from: 'new', to: 'branch', role: 'cm', action: 'branch', stamp: 'decided_at', fields: { other_branch: name },
+      });
+    }
     case 'accept': // menejer «✋ Qabul qildim»: holat o'zgarmaydi, faqat vaqt yoziladi
       if (req.accepted_at) throw new HttpError(409, 'So‘rov allaqachon qabul qilingan');
       return transition(c, req, user, { from: 'new', to: 'new', role: 'cm', action: 'accepted', stamp: 'accepted_at' });

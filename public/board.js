@@ -13,6 +13,7 @@ export const COLUMNS = [
   { id: 'priced', title: 'Narx berildi', hint: 'sotuvchi javobi kutilmoqda', color: '#1d4ed8', test: (r) => r.status === 'priced' || (r.status === 'buy' && !confirmed(r)) },
   { id: 'buy', title: 'Sotib olishda', hint: 'menejer tasdiqlagan, xarid', color: '#e5673b', test: (r) => r.status === 'buy' && confirmed(r) },
   { id: 'rejected', title: 'Bekor bo‘lgan', hint: 'rad etilgan', color: 'var(--red)', test: (r) => r.status === 'rejected' },
+  { id: 'branch', title: 'Boshqa filialda bor', hint: 'sotuvchi menejerdan so‘rab oladi', color: '#7c3aed', test: (r) => r.status === 'branch' },
 ];
 const COLUMN_LIMIT = 30; // har ustunda birinchi 30 ta, qolgani «Yana» tugmasida
 const REFUSE_REASONS = ['Narx qimmat', 'Muddati uzoq', 'Boshqa joydan olindi', 'Fikridan qaytdi']; // botdagi bilan bir xil
@@ -34,6 +35,8 @@ const MOVES = {
   'accepted>rejected': [['decline', 'cm'], ['reject', 'seller']],
   'priced>buy': [['confirm', 'cm'], ['buy', 'seller']],
   'priced>rejected': [['reject', 'seller']],
+  'new>branch': [['branch', 'cm']],
+  'accepted>branch': [['branch', 'cm']],
 };
 const sellerChose = (r) => r.status === 'buy'; // sotuvchi «Sotib olish»ni bosgan (tasdiq kutilmoqda)
 function movesFor(role, r, to) {
@@ -73,7 +76,7 @@ function cardTime(r, col) {
   if (!B.showTimes) {
     return {
       new: '<span class="wait">⏳ qabul kutilmoqda</span>', accepted: '✋ menejer ko‘rib chiqyapti', priced: '💵 narx berildi',
-      buy: confirmed(r) ? '✅ tasdiqlandi, xarid' : '🛒 tasdiq kutilmoqda', rejected: '🚫 bekor qilindi',
+      buy: confirmed(r) ? '✅ tasdiqlandi, xarid' : '🛒 tasdiq kutilmoqda', rejected: '🚫 bekor qilindi', branch: '📍 boshqa filialda bor',
     }[col];
   }
   const since = (at) => (at ? duration((Date.now() - Date.parse(at.replace(' ', 'T') + '+05:00')) / 60000) : '—');
@@ -81,7 +84,7 @@ function cardTime(r, col) {
   if (col === 'accepted') return `✋ ${since(r.created_at)} oldin kelgan`;
   if (col === 'priced') return `💵 javob vaqti: ${duration(r.answer_min)}`;
   if (col === 'buy') return confirmed(r) ? '✅ tasdiqlandi, xarid' : '🛒 tasdiq kutilmoqda';
-  return `🚫 ${dateTime(r.decided_at)}`;
+  return `${col === 'branch' ? '📍' : '🚫'} ${dateTime(r.decided_at)}`;
 }
 
 function card(r, col) {
@@ -101,6 +104,7 @@ function card(r, col) {
       ${r.price != null ? `<div class="kc-price">${money(r.price)}${r.cm_comment && col !== 'buy' ? ` <span>· ${esc(r.cm_comment)}</span>` : ''}</div>` : ''}
       ${eta ? `<div class="kc-eta${eta.late ? ' late' : ''}" title="Menejer yozgan: ${esc(r.cm_comment)}">⏱ ${esc(eta.text)}</div>` : ''}
       ${r.status === 'rejected' && r.reject_reason ? `<div class="kc-reason">Sabab: ${esc(r.reject_reason)}</div>` : ''}
+      ${r.status === 'branch' && r.other_branch ? `<div class="kc-branch">📍 Filial: <b>${esc(r.other_branch)}</b>${B.role === 'seller' ? ' — menejerdan so‘rab oling' : ''}</div>` : ''}
       ${sellerChose(r) && !confirmed(r) ? `<div class="kc-chose">🛒 Sotuvchi «Sotib olish»ni bosdi${B.role === 'seller' ? ' — menejer tasdig‘i kutilmoqda' : ' — «Sotib olishda»ga o‘tkazing'}</div>` : ''}
       ${canConfirm || canBuy || targets.length ? `<div class="kc-acts">
         ${canConfirm ? `<button class="btn small green" type="button" data-confirm="${r.id}">✅ Sotib olishga o‘tkazish</button>` : ''}
@@ -270,6 +274,16 @@ function ask(r, action) {
     return onSubmit(m, async (fd) => {
       await doAction(r, 'price', { price: fd.get('price'), comment: fd.get('comment') });
       return `№${r.id}: narx sotuvchiga yuborildi`;
+    });
+  }
+  if (action === 'branch') {
+    const m = modal('📍 Boshqa filialda bor', `${head(r)}
+      <label>Mahsulot qaysi filialda bor? *</label>
+      <input name="branch" required maxlength="100" placeholder="Masalan: F3" autocomplete="off">
+      <div class="hint">So‘rov yopiladi, sotuvchiga «menejerdan so‘rab oling» xabari boradi.</div>${TG_NOTE}`, { submit: 'Belgilash' });
+    return onSubmit(m, async (fd) => {
+      await doAction(r, 'branch', { branch: fd.get('branch') });
+      return `№${r.id}: boshqa filialda bor`;
     });
   }
   if (action === 'decline') {

@@ -21,13 +21,13 @@ const TABS = {
   seller: [
     { id: 'answer', title: 'Javob keldi', statuses: ['priced'], alert: true },
     { id: 'waiting', title: 'Kutilmoqda', statuses: ['new', 'buy'] },
-    { id: 'archive', title: 'Arxiv', statuses: ['done', 'rejected'] },
+    { id: 'archive', title: 'Arxiv', statuses: ['done', 'rejected', 'branch'] },
   ],
   cm: [
     { id: 'toPrice', title: 'Narx berish kerak', statuses: ['new'], alert: true },
     { id: 'toBuy', title: 'Sotib olish kerak', statuses: ['buy'], alert: true },
     { id: 'waiting', title: 'Sotuvchi javobi kutilmoqda', statuses: ['priced'] },
-    { id: 'archive', title: 'Arxiv', statuses: ['done', 'rejected'] },
+    { id: 'archive', title: 'Arxiv', statuses: ['done', 'rejected', 'branch'] },
   ],
 };
 

@@ -77,8 +77,8 @@ const MENU = {
 };
 // Ro'yxat tugmalari → qaysi holatlar (saytdagi varaqlar bilan bir xil)
 const LISTS = {
-  seller: { '📩 Javob keldi': ['priced'], '⏳ Kutilmoqda': ['new', 'buy'], '🗂 Arxiv': ['done', 'rejected'] },
-  cm: { '💰 Narx berish kerak': ['new'], '🛒 Sotib olish kerak': ['buy'], '⏳ Sotuvchi javobi': ['priced'], '🗂 Arxiv': ['done', 'rejected'] },
+  seller: { '📩 Javob keldi': ['priced'], '⏳ Kutilmoqda': ['new', 'buy'], '🗂 Arxiv': ['done', 'rejected', 'branch'] },
+  cm: { '💰 Narx berish kerak': ['new'], '🛒 Sotib olish kerak': ['buy'], '⏳ Sotuvchi javobi': ['priced'], '🗂 Arxiv': ['done', 'rejected', 'branch'] },
 };
 const ROLE_TEXT = { seller: 'Sotuvchi maslahatchi', cm: 'Kategoriya menejeri', admin: 'Bosh admin' };
 const keyboard = (role) => ({ reply_markup: { keyboard: MENU[role], resize_keyboard: true, is_persistent: true } });
@@ -117,6 +117,7 @@ function card(r, user) {
     if (r.reopen_note) lines.push(`   Sotuvchi: ${esc(r.reopen_note)}`);
   }
   if (r.status === 'rejected' && r.reject_reason) lines.push(`Sabab: ${esc(r.reject_reason)}`);
+  if (r.status === 'branch' && r.other_branch) lines.push(`📍 <b>${esc(r.other_branch)}</b> filialida bor — menejerdan so‘rab oling`);
   // Vaqtlar faqat adminga (forUser boshqalardan bu maydonlarni olib tashlagan)
   if (user.role === 'admin') {
     lines.push(`🕒 Yuborildi: ${esc(r.created_at)}`);
@@ -132,7 +133,7 @@ const OPEN = ['new', 'priced', 'buy'];
 function cardButtons(r, user) {
   const rows = [];
   if (user.role === 'cm' && r.manager_id === user.id) {
-    if (r.status === 'new') rows.push(newButtons(r, r.accepted));
+    if (r.status === 'new') rows.push(...newButtons(r, r.accepted));
     if (r.status === 'buy' && !(r.confirmed || r.buy_confirmed_at)) rows.push([buyButton(r)]);
     if (OPEN.includes(r.status)) rows.push([btn('💬 Sotuvchiga yozish', `w:${r.id}`)]);
   }
@@ -150,9 +151,15 @@ function cardButtons(r, user) {
 
 // Guruhdagi kartochka tugmalari (bosgan odam tekshiriladi: faqat mas'ul menejer)
 // Izohlar ulangan bo'lsa «Narx berish» to'g'ridan-to'g'ri shu postning izohini ochadi: menejer narxni o'sha yerga yozadi
+// Qabul qilingach: «Narx berish», «Rad etish», «Boshqa filialda bor» — izohlar ulangan bo'lsa uchalasi ham
+// to'g'ridan-to'g'ri post izohini ochadi («qabul qildi» xabariga: u yerda nima yozish kerakligi turibdi)
 function newButtons(r, accepted) {
-  const price = hasThread(r) ? { text: '💰 Narx berish', url: groupLink(r, r.tg_thread_id) } : btn('💰 Narx berish', `p:${r.id}`);
-  return [accepted ? price : btn('✋ Qabul qildim', `a:${r.id}`), btn('🚫 Rad etish', `dc:${r.id}`)];
+  if (!accepted) return [[btn('✋ Qabul qildim', `a:${r.id}`), btn('🚫 Rad etish', `dc:${r.id}`)]];
+  const at = r.tg_accept_msg_id || r.tg_thread_id;
+  const url = hasThread(r) && groupLink(r, at);
+  return url
+    ? [[{ text: '💰 Narx berish', url }, { text: '🚫 Rad etish', url }], [{ text: '📍 Boshqa filialda bor', url }]]
+    : [[btn('💰 Narx berish', `p:${r.id}`), btn('🚫 Rad etish', `dc:${r.id}`)], [btn('📍 Boshqa filialda bor', `ob:${r.id}`)]];
 }
 // Menejer tasdiqlagach tugma yo'q («📦 Sotib olindi» olib tashlangan)
 const buyButton = (r) => btn('✅ Tasdiqlash', `bc:${r.id}`);
@@ -162,7 +169,7 @@ const sellerThreadButtons = (r) => [
   [btn('✍️ Menejerga yozish', `wm:${r.id}`)],
 ];
 function groupButtons(r) {
-  if (r.status === 'new') return [newButtons(r, !!r.accepted_at)];
+  if (r.status === 'new') return newButtons(r, !!r.accepted_at);
   if (r.status === 'buy' && !r.buy_confirmed_at) return [[buyButton(r)]];
   return [];
 }
@@ -225,7 +232,11 @@ async function statusComment(c, r, action) {
   const mgr = () => mention(c.db, r.manager_id, r.manager_name);
   const sel = () => mention(c.db, r.seller_id, r.seller_name);
   switch (action) {
-    case 'accepted': return [`✋ ${esc(r.manager_name)} qabul qildi. Muhokama — shu izohlarda.\n💰 Narxni shu yerga raqam bilan yozing, masalan: <code>1 250 000</code>`];
+    case 'accepted': return [`✋ ${esc(r.manager_name)} qabul qildi. Muhokama — shu izohlarda.\n`
+      + '💰 <b>Narx</b> — raqam bilan yozing, masalan: <code>1 250 000</code>\n'
+      + '🚫 <b>Rad etish</b> — «rad» va sababi, masalan: <code>rad mahsulot yo‘q</code>\n'
+      + '📍 <b>Boshqa filialda bor</b> — «filial» va nomi, masalan: <code>filial F3</code>'];
+    case 'branch': return [`📍 Mahsulot <b>${esc(r.other_branch)}</b> filialida bor. ${await sel()}, ${esc(r.manager_name)}dan so‘rab oling. So‘rov yopildi.`];
     case 'priced': return [`💵 ${await sel()}, narx keldi:\n\n${card(view(r, SELLER_VIEW), SELLER_VIEW)}\n\n👇 <b>Sotuvchi maslahatchi tanlaydi</b> (${esc(r.seller_name)}). Menejer bu tugmalarni bosa olmaydi.\nTugma ko‘rinmasa — shu izohga yozing: <b>olamiz</b> yoki <b>otkaz</b> va sababi.`, sellerThreadButtons(r)];
     case 'buy': return [`🛒 ${esc(r.seller_name)} sotib olishni so‘radi. ${await mgr()}, tasdiqlang (yoki saytdagi Doskada kartani «Sotib olishda»ga o‘tkazing):`, [[buyButton(r)]]];
     case 'confirmed': return [`✅ ${esc(r.manager_name)} tasdiqladi — mahsulot <b>sotib olish jarayonida</b>. ${await sel()}`];
@@ -288,7 +299,7 @@ function groupLink(r, messageId) {
   const thread = r.tg_thread_id ? `?thread=${r.tg_thread_id}` : ''; // shu postning izohlar zanjiri ochiladi
   return `https://t.me/c/${String(r.tg_discussion_id).replace(/^-100/, '')}/${messageId}${thread}`;
 }
-const STATUS_ICON = { new: '🆕', priced: '💵', buy: '🛒', done: '✅', rejected: '🙅' };
+const STATUS_ICON = { new: '🆕', priced: '💵', buy: '🛒', done: '✅', rejected: '🙅', branch: '📍' };
 
 function channelPost(r) {
   return `${STATUS_ICON[r.status] || ''} ${card({ ...r, accepted: !!r.accepted_at }, CHANNEL_VIEW)}\n\n💬 <i>Muhokama — post ostidagi izohlarda</i>`;
@@ -346,6 +357,16 @@ export async function telegramGroupSync(c, r, action) {
     return { posted, thread: false, link: null };
   }
   const cid = r.tg_channel_id;
+  let posted = false;
+  if (action === 'accepted' && hasThread(r)) {
+    const [html] = await statusComment(c, r, action);
+    const sent = await comment(c, r, html);
+    if (sent?.result?.message_id) {
+      await run(c.db, 'UPDATE requests SET tg_accept_msg_id = ? WHERE id = ?', sent.result.message_id, r.id);
+      r = { ...r, tg_accept_msg_id: sent.result.message_id };
+    }
+    posted = true;
+  }
   const kb = inline(groupButtons(r));
   if (r.photo_file_id) {
     await tg(c, 'editMessageCaption', { chat_id: cid, message_id: r.tg_group_msg_id, caption: channelPost(r).slice(0, 1000), parse_mode: 'HTML', ...kb });
@@ -353,7 +374,7 @@ export async function telegramGroupSync(c, r, action) {
     await edit(c, cid, r.tg_group_msg_id, channelPost(r), kb);
   }
   const link = hasThread(r) ? groupLink(r, r.tg_thread_id) : postLink(r); // izohlar chatiga (muhokama guruhi) to'g'ridan-to'g'ri
-  if (hasThread(r)) {
+  if (hasThread(r) && !posted) {
     const [html, rows] = await statusComment(c, r, action);
     await (html && comment(c, r, html, rows ? inline(rows) : {}));
   }
@@ -469,6 +490,7 @@ async function onGroupMessage(c, msg) {
   if (!st.state?.startsWith('g_') || String(st.data.g) !== did) {
     if (await threadPrice(c, user, msg, did)) return;
     if (await sellerWord(c, user, msg, did)) return;
+    if (await managerWord(c, user, msg, did)) return;
     return notOwnerHint(c, msg, did);
   }
   const root = msg.message_thread_id || msg.reply_to_message?.message_thread_id;
@@ -511,6 +533,31 @@ async function sellerWord(c, user, msg, did) {
     else await requestAction(c, user, req.id, 'reject', { reason: (m[5] || '').trim().slice(0, 300) || 'Mijoz otkaz qildi' });
   } catch (err) {
     if (err instanceof HttpError) { await send(c, did, `❌ ${esc(err.message)}`, { reply_to_message_id: msg.message_id }); return true; }
+    throw err;
+  }
+  return true;
+}
+// Menejer «Rad etish» / «Boshqa filialda bor» havolasi bilan izohga kirib yozadi:
+// «rad <sabab>» → rad etiladi, «filial <nomi>» → «Boshqa filialda bor», so'rov yopiladi. Boshqa yozishmalar tegilmaydi.
+async function managerWord(c, user, msg, did) {
+  const root = msg.message_thread_id || msg.reply_to_message?.message_thread_id || msg.reply_to_message?.message_id;
+  const t = (msg.text || '').trim();
+  if (!root || user.role !== 'cm' || !t) return false;
+  const dec = t.match(/^(🚫\s*)?(rad\s+etaman|rad\s+etildi|rad\s+etish|rad)(?=$|[\s:,.\-—])[\s:,.\-—]*(.*)$/is);
+  const br = t.match(/^(📍\s*)?(boshqa\s+filialda(\s+bor)?|filialda\s+bor|filial)(?=$|[\s:,.\-—])[\s:,.\-—]*(.*)$/is);
+  // «filial»: faqat qisqa javob (savol yoki uzun gap — oddiy yozishma)
+  if (!dec && (!br || t.includes('?') || (br[4] || '').length > 40)) return false;
+  const x = await one(c.db, 'SELECT id FROM requests WHERE tg_discussion_id = ? AND tg_thread_id = ?', did, root);
+  const req = x && await getRequest(c.db, x.id);
+  if (!req || req.manager_id !== user.id || req.status !== 'new') return false;
+  const reply = (html) => send(c, did, html, { reply_to_message_id: msg.message_id });
+  const rest = ((dec ? dec[3] : br[4]) || '').trim();
+  if (!rest) return reply(dec ? '🚫 Sababini ham yozing, masalan: <code>rad mahsulot yo‘q</code>' : '📍 Filial nomini ham yozing, masalan: <code>filial F3</code>').then(() => true);
+  try {
+    if (dec) await requestAction(c, user, req.id, 'decline', { reason: rest.slice(0, 300) });
+    else await requestAction(c, user, req.id, 'branch', { branch: rest.slice(0, 100) });
+  } catch (err) {
+    if (err instanceof HttpError) { await reply(`❌ ${esc(err.message)}`); return true; }
     throw err;
   }
   return true;
@@ -799,6 +846,16 @@ async function onMessage(c, msg) {
       await setState(db, chatId, 'price_comment', { ...st.data, price });
       return send(c, chatId, `Narx: <b>${fmtMoney(price)} so‘m</b>.\nIzoh yozing (yetkazish muddati, kafolat va h.k.) yoki tugmani bosing.`,
         inline([[btn('⏭ Izohsiz yuborish', 'pc:skip')]]));
+    }
+    case 'branch_name': {
+      if (!t) return send(c, chatId, 'Filial nomini matn bilan yozing.');
+      await clearState(db, chatId);
+      try {
+        const r = await requestAction(c, user, st.data.id, 'branch', { branch: t.slice(0, 100) });
+        return sendCard(c, chatId, view(r, user), user, '📍 «Boshqa filialda bor» deb belgilandi. Sotuvchiga xabar yuborildi.');
+      } catch (err) {
+        return send(c, chatId, `❌ ${esc(err.message)}`);
+      }
     }
     case 'decline_reason': {
       if (!t) return send(c, chatId, 'Rad etish sababini matn bilan yozing.');
@@ -1200,6 +1257,16 @@ async function onCallback(c, q) {
         await setState(db, privateId, 'decline_reason', { id: r.id });
         await answer(inGroup ? 'Rad etish sababini bot bilan shaxsiy chatda yozing 👉' : undefined, inGroup);
         return send(c, privateId, `🚫 №${r.id} · <b>${esc(r.model)}</b>\nNima sababdan rad etyapsiz? Qisqacha yozing — sabab kanaldagi post izohiga tushadi.`,
+          inline([[btn('↩️ Bekor qilish', 'x')]]));
+      }
+      case 'ob': { // «📍 Boshqa filialda bor» (izohlar ulanmagan bo'lsa): filial nomi shaxsiy chatda so'raladi
+        const r = await getRequest(db, arg);
+        if (!r) throw new HttpError(404, 'So‘rov topilmadi');
+        if (user.role !== 'cm' || r.manager_id !== user.id) throw new HttpError(403, 'Bu so‘rov sizga tegishli emas');
+        if (r.status !== 'new') throw new HttpError(409, `Holat: «${STATUS_TEXT[r.status]}»`);
+        await setState(db, privateId, 'branch_name', { id: r.id });
+        await answer(inGroup ? 'Filial nomini bot bilan shaxsiy chatda yozing 👉' : undefined, inGroup);
+        return send(c, privateId, `📍 №${r.id} · <b>${esc(r.model)}</b>\nMahsulot qaysi filialda bor? Filial nomini yozing (masalan: <i>F3</i>).`,
           inline([[btn('↩️ Bekor qilish', 'x')]]));
       }
       case 'a': {

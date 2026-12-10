@@ -55,6 +55,7 @@ export const STATUS = {
   buy: 'Sotib olish so‘raldi',
   done: 'Sotib olindi',
   rejected: 'Rad etildi',
+  branch: 'Boshqa filialda bor',
 };
 
 export const ROLE_TEXT = { seller: 'Sotuvchi maslahatchi', cm: 'Kategoriya menejeri', admin: 'Bosh admin' };

@@ -141,6 +141,7 @@ function renderDashboard({ totals: t, managers, sellers, branches = [], categori
       ${tile('Jami so‘rovlar', t.total, '', 'lead')}
       ${tile('Sotib olindi', bought, `${t.done} tasi yakunlangan · ${t.buy} tasi buyurtma qilinmoqda`, 'good')}
       ${tile('Rad etildi', t.rejected, decided ? `qaror qilinganlarning ${pct(t.rejected, decided)}%` : '', 'bad')}
+      ${t.other_branch ? tile('Boshqa filialda bor', t.other_branch, 'sotuvchi menejerdan so‘rab oladi') : ''}
       ${tile('Jarayonda', open, `${t.new} tasi narx kutmoqda · ${t.priced} tasi sotuvchi javobini`)}
       ${tile('O‘rtacha javob vaqti', duration(t.avg_answer_min), 'so‘rovdan narx berilguncha', 'time')}
       ${tile('O‘rtacha yetkazish', duration(t.avg_deliver_min), '«Sotib olish»dan «Sotib olindi»gacha', 'time')}
@@ -149,10 +150,11 @@ function renderDashboard({ totals: t, managers, sellers, branches = [], categori
     <div class="panel">
       <h2>Natijalar</h2>
       ${t.total ? `
-        <div class="outcome">${seg(bought, 'good', 'Sotib olindi')}${seg(t.rejected, 'bad', 'Rad etildi')}${seg(open, 'open', 'Jarayonda')}</div>
+        <div class="outcome">${seg(bought, 'good', 'Sotib olindi')}${seg(t.rejected, 'bad', 'Rad etildi')}${seg(t.other_branch || 0, 'branch', 'Boshqa filialda bor')}${seg(open, 'open', 'Jarayonda')}</div>
         <div class="legend">
           <span><i class="seg-good"></i>Sotib olindi — <b>${bought}</b> (${pct(bought, t.total)}%)</span>
           <span><i class="seg-bad"></i>Rad etildi — <b>${t.rejected}</b> (${pct(t.rejected, t.total)}%)</span>
+          ${t.other_branch ? `<span><i class="seg-branch"></i>Boshqa filialda bor — <b>${t.other_branch}</b> (${pct(t.other_branch, t.total)}%)</span>` : ''}
           <span><i class="seg-open"></i>Jarayonda — <b>${open}</b> (${pct(open, t.total)}%)</span>
         </div>` : '<div class="hint">Bu davrda so‘rov yo‘q</div>'}
     </div>
@@ -465,7 +467,7 @@ function renderRequests(list) {
           <td><span class="status ${r.status}">${STATUS[r.status]}</span></td>
           <td>${dateTime(r.created_at)}</td>
           <td>${step(r.priced_at, r.answer_min, r.answer_min > SLOW_ANSWER_MIN)}</td>
-          <td>${r.decided_at ? `${r.status === 'rejected' ? 'Rad etdi' : 'Sotib olishni so‘radi'}<br>${step(r.decided_at, r.decide_min)}` : '<span class="muted">—</span>'}</td>
+          <td>${r.decided_at ? `${r.status === 'rejected' ? 'Rad etdi' : r.status === 'branch' ? `Boshqa filialda (${esc(r.other_branch)})` : 'Sotib olishni so‘radi'}<br>${step(r.decided_at, r.decide_min)}` : '<span class="muted">—</span>'}</td>
           <td>${step(r.purchased_at, r.deliver_min)}</td>
           <td>${r.price != null ? `${money(r.price)}<br><span class="muted">${esc(r.partner)}</span>` : '<span class="muted">—</span>'}</td>
         </tr>`).join('') : `<tr><td colspan="9" class="empty-cell">Bu davrda so‘rov yo‘q</td></tr>`}

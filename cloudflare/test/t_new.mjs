@@ -172,9 +172,13 @@ check('yangi post: Qabul qildim + Rad etish', JSON.stringify(buttons([pD])) === 
 await autoForward(DISC, CHANNEL, pD.result.message_id);
 const rootD = 50000 + pD.result.message_id;
 r = await cb(CHANNEL, `a:${idD}`, pD.result.message_id, { channel: true, userId: CM });
-const kbD = calls(r, 'editMessageText')[0]?.payload.reply_markup.inline_keyboard[0] || [];
-check('qabul qilingach: «Narx berish» — izohga to‘g‘ridan-to‘g‘ri havola + Rad etish', kbD[0]?.text === '💰 Narx berish'
-  && kbD[0]?.url === `https://t.me/c/777/${rootD}?thread=${rootD}` && kbD[1]?.callback_data === `dc:${idD}`, r);
+const kbAllD = calls(r, 'editMessageText')[0]?.payload.reply_markup.inline_keyboard || [];
+const kbD = kbAllD[0] || [];
+const accD = to(r, DISC).find((c) => /qabul qildi/.test(c.payload.text || ''));
+check('qabul qilingach: Narx berish + Rad etish + Boshqa filialda bor — uchalasi «qabul qildi» izohiga havola', kbD[0]?.text === '💰 Narx berish'
+  && kbD[0]?.url === `https://t.me/c/777/${accD?.result?.message_id}?thread=${rootD}` && kbD[1]?.text === '🚫 Rad etish' && kbD[1]?.url === kbD[0].url
+  && kbAllD[1]?.[0]?.text === '📍 Boshqa filialda bor' && kbAllD[1][0].url === kbD[0].url, kbAllD);
+check('«qabul qildi» izohida: narx, rad, filial qanday yoziladi', /1 250 000/.test(accD?.payload.text) && /rad mahsulot/.test(accD?.payload.text) && /filial F3/.test(accD?.payload.text), accD);
 check('qabul qilingach muhokama izohlarda boshlandi', to(r, DISC).some((c) => /qabul qildi/.test(c.payload.text || '') && c.payload.reply_to_message_id === rootD), r);
 r = await groupMsg(DISC, CM, 'Qaysi rangi kerak?', rootD);
 check('oddiy yozishma narx deb olinmaydi', !to(r, DISC).length, r);
@@ -191,6 +195,37 @@ r = await groupMsg(DISC, CM, 'Bu model ishlab chiqarilmaydi', rootD, { reply_to_
 check('sabab post izohiga tushdi', to(r, DISC).some((c) => /rad etdi/.test(c.payload.text || '') && /ishlab chiqarilmaydi/.test(c.payload.text) && c.payload.reply_to_message_id === rootD), r);
 check('sotuvchiga eslatma sabab bilan', to(r, SELLER).some((c) => /Menejer rad etdi/.test(c.payload.text || '') && /ishlab chiqarilmaydi/.test(c.payload.text)), r);
 check('post 🙅, tugmasiz', calls(r, 'editMessageText').some((c) => /^🙅/.test(c.payload.text) && !buttons([c]).length), r);
+
+console.log('Izohda menejer: «filial F3» va «rad <sabab>»');
+async function acceptedInThread(model) {
+  let x = await newRequest(SELLER, 'televizor', 1, model, false);
+  x = await cb(SELLER, 'nc_ok');
+  const id = idOf(x);
+  const p = to(x, CHANNEL).find((c) => c.method === 'sendMessage');
+  await autoForward(DISC, CHANNEL, p.result.message_id);
+  await cb(CHANNEL, `a:${id}`, p.result.message_id, { channel: true, userId: CM });
+  return { id, root: 50000 + p.result.message_id };
+}
+const B1 = await acceptedInThread('Hisense 43 A6K');
+r = await groupMsg(DISC, CM, 'Filial F3 da ko‘rdingizmi?', B1.root);
+check('savol («Filial … ?») filial deb olinmaydi', !to(r, DISC).length, r);
+r = await groupMsg(DISC, CM, 'radio bormi', B1.root);
+check('oddiy yozishma («radio…») tegilmaydi', !to(r, DISC).length, r);
+r = await groupMsg(DISC, CM2, 'filial F3', B1.root);
+check('boshqa menejer belgilay olmaydi', !to(r, DISC).some((c) => /filialida bor/.test(c.payload.text || '')), r);
+r = await groupMsg(DISC, CM, 'filial', B1.root);
+check('filial nomisiz — nomi so‘raladi', has(r, /Filial nomini ham yozing/), r);
+r = await groupMsg(DISC, CM, 'filial F3', B1.root);
+check('izohda: F3 filialida bor + sotuvchi belgilandi', to(r, DISC).some((c) => /F3<\/b> filialida bor/.test(c.payload.text || '') && /tg:\/\/user\?id=4004/.test(c.payload.text)), r);
+check('post 📍, tugmasiz', calls(r, 'editMessageText').some((c) => /^📍/.test(c.payload.text) && !buttons([c]).length), r);
+check('sotuvchiga botda eslatma', to(r, SELLER).some((c) => /Boshqa filialda bor/.test(c.payload.text || '')), r);
+r = await groupMsg(DISC, CM, 'filial F5', B1.root);
+check('yopilgan so‘rovga qayta yozilsa — e’tiborsiz', !to(r, DISC).some((c) => /filialida bor/.test(c.payload.text || '')), r);
+const B2 = await acceptedInThread('Hisense 50 A6K');
+r = await groupMsg(DISC, CM, 'rad', B2.root);
+check('«rad» sababsiz — sabab so‘raladi', has(r, /Sababini ham yozing/), r);
+r = await groupMsg(DISC, CM, 'Rad: mahsulot ishlab chiqarilmaydi', B2.root);
+check('«rad <sabab>» → rad etildi, sabab izohda', to(r, DISC).some((c) => /rad etdi/.test(c.payload.text || '') && /ishlab chiqarilmaydi/.test(c.payload.text)), r);
 
 console.log('Izohlar zanjiri qabul qilingandan keyin bog‘lansa');
 r = await newRequest(SELLER2, 'televizor', 1, 'Bosch Serie 6 HBA', false);
@@ -340,7 +375,7 @@ check('admin stats: filiallar va qabul vaqti', a.status === 200 && Array.isArray
 const cats = a.data.categories || [];
 check('admin stats: kategoriyalar kesimi (jami = umumiy, holatlar yig‘indisi to‘g‘ri)', cats.length > 0
   && cats.reduce((n, x) => n + x.total, 0) === a.data.totals.total
-  && cats.every((x) => x.bought + x.rejected + x.open === x.total && typeof x.name === 'string'), cats);
+  && cats.every((x) => x.bought + x.rejected + x.open + x.other_branch === x.total && typeof x.name === 'string'), cats);
 console.log('Saytdagi Doska: surish = botdagi tugma, javob Telegramga ham boradi');
 const pauseK = () => new Promise((res) => setTimeout(res, 200));
 const tz = await token('zoxidov');
@@ -383,6 +418,26 @@ a = await api('/api/requests', { method: 'POST', token: ts, body: { categoryId: 
 const idK3 = a.data.id;
 a = await api(`/api/requests/${idK3}/reject`, { method: 'POST', token: ta, body: { reason: 'Narx qimmat' } });
 check('admin sotuvchi nomidan «Mijoz otkaz qildi»', a.status === 200 && a.data.status === 'rejected' && a.data.reject_reason === 'Narx qimmat', a);
+console.log('Boshqa filialda bor: botda (izohlarsiz) va saytda');
+a = await api('/api/requests', { method: 'POST', token: ts, body: { categoryId: 2, model: 'Filial test bot' } });
+const idO = a.data.id;
+r = await cb(CM2, `ob:${idO}`);
+check('qabul qilinmagan — botda Boshqa filialda bor tugmasi yo‘q, lekin buyruq ishlaydi', has(r, /qaysi filialda bor/), r);
+await api(`/api/requests/${idO}/accept`, { method: 'POST', token: tz });
+r = await msg(CM2, 'F5');
+check('botda filial yozildi → yopildi', has(r, /Boshqa filialda bor/) && has(r, /F5/), r);
+check('sotuvchiga botda xabar', to(r, SELLER).some((c) => /F5/.test(c.payload.text || '')), r);
+a = await api('/api/requests', { method: 'POST', token: ts, body: { categoryId: 2, model: 'Filial test sayt' } });
+const idO2 = a.data.id;
+a = await api(`/api/requests/${idO2}/branch`, { method: 'POST', token: tz, body: {} });
+check('saytda filial nomisiz bo‘lmaydi', a.status === 400, a);
+a = await api(`/api/requests/${idO2}/branch`, { method: 'POST', token: ts, body: { branch: 'F2' } });
+check('sotuvchi belgilay olmaydi', a.status === 403, a);
+a = await api(`/api/requests/${idO2}/branch`, { method: 'POST', token: tz, body: { branch: 'F2' } });
+check('menejer saytdan: Boshqa filialda bor (F2)', a.status === 200 && a.data.status === 'branch' && a.data.other_branch === 'F2', a);
+a = await api('/api/admin/stats?period=all', { token: ta });
+check('statistikada «boshqa filialda» soni', a.data.totals.other_branch >= 2, a.data.totals);
+
 console.log('Doska: «Sotib olishda»ga surish — avtomatik tasdiq; tez yangilanish belgisi');
 let st0 = (await api('/api/stamp', { token: ts })).data.v;
 a = await api('/api/requests', { method: 'POST', token: ts, body: { categoryId: 2, model: 'Avto tasdiq test' } });
