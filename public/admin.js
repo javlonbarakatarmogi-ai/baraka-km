@@ -2,6 +2,7 @@
 // Vaqt ma'lumotlari faqat shu yerda ko'rinadi.
 
 import { call, esc, money, toast, duration, dateTime, STATUS, ROLE_TEXT } from './lib.js';
+import { etaText } from './eta.js';
 
 const REFRESH_MS = 15000;
 const SLOW_ANSWER_MIN = 30; // shundan uzoq javob — sariq bilan belgilanadi
@@ -426,7 +427,7 @@ function boardCard(r, col) {
       <div class="kc-state">${cardTime(r, col)}</div>
       <div class="kc-who">${esc(r.seller_name)} · ${esc(r.branch)}</div>
       ${r.price != null ? `<div class="kc-price">${money(r.price)}${r.cm_comment && col !== 'buy' ? ` <span>· ${esc(r.cm_comment)}</span>` : ''}</div>` : ''}
-      ${col === 'buy' && r.cm_comment ? `<div class="kc-eta">⏱ Keladi: ${esc(r.cm_comment)}</div>` : ''}
+      ${col === 'buy' && r.cm_comment ? (() => { const e = etaText(r.cm_comment, r.priced_at); return `<div class="kc-eta${e.late ? ' late' : ''}" title="Menejer yozgan: ${esc(r.cm_comment)}">⏱ ${esc(e.text)}</div>`; })() : ''}
       ${r.status === 'rejected' && r.reject_reason ? `<div class="kc-reason">Sabab: ${esc(r.reject_reason)}</div>` : ''}
       <div class="kc-more">
         ${extra ? `<div><b>Rang / xotira:</b> ${esc(extra)}</div>` : ''}

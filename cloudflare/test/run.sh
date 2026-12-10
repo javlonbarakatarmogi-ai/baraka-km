@@ -45,6 +45,8 @@ start() {
 mkdir -p "$R"
 rm -rf "$R"/state-*
 fail=0
+echo "=== t_eta"
+node "$T/t_eta.mjs" || fail=1
 for t in t_base t_new t_health; do
   echo "=== $t"
   start

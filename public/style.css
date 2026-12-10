@@ -345,4 +345,5 @@ button.btn.gold { background: linear-gradient(180deg, #f2c83a, var(--gold)); col
 .kcard.open .kc-dots { color: var(--navy); }
 .kmore { align-self: center; }
 main:has(.kboard) { max-width: none; } /* doska — butun ekran kengligida */
-.kc-eta { font-size: 13.5px; font-weight: 800; color: var(--red); margin-top: 4px; } /* Sotib olishda: necha kunda keladi */
+.kc-eta { font-size: 13.5px; font-weight: 800; color: #e5673b; margin-top: 4px; } /* Sotib olishda: kelish sanasi va qolgan kun */
+.kc-eta.late { color: var(--red); text-decoration: underline wavy; text-underline-offset: 3px; } /* muddat o‘tib ketgan */
