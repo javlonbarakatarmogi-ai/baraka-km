@@ -95,9 +95,9 @@ const priceMsg = to(r, DISC).find((c) => /narx keldi/.test(c.payload.text || '')
 check('izohda to‘liq ma’lumot + sotuvchining 4 tugmasi', !!priceMsg && /5 400 000/.test(priceMsg.payload.text) && /3 kunda/.test(priceMsg.payload.text)
   && /tg:\/\/user\?id=4004/.test(priceMsg.payload.text) && buttons([priceMsg]).join() === 'b:1,u:1,r:1,wm:1', r);
 const sellerPrice = to(r, SELLER).find((c) => /Narx keldi/.test(c.payload.text || ''));
-check('sotuvchiga botda to‘liq kartochka, 4 tugma va «Izohni ochish» yo‘q', !!sellerPrice && /5 400 000/.test(sellerPrice.payload.text) && /3 kunda/.test(sellerPrice.payload.text)
-  && !buttons([sellerPrice]).filter(Boolean).length
-  && !(sellerPrice.payload.reply_markup?.inline_keyboard || []).flat().some((b) => b.text === '💬 Izohni ochish'), r);
+check('kanalga a’zo bo‘lmagan sotuvchiga botda faqat «kanalga qo‘shilish» (kartochka, tugma, «Izohni ochish» yo‘q)', to(r, SELLER).length === 1 && !!sellerPrice
+  && !/5 400 000/.test(sellerPrice.payload.text) && !buttons([sellerPrice]).filter(Boolean).length
+  && sellerPrice.payload.reply_markup.inline_keyboard.flat().every((b) => /Kanalga qo‘shilish/.test(b.text)), r);
 check('menejerga botda hech narsa yo‘q', !to(r, CM).length, r);
 check('post holati 💵', calls(r, 'editMessageCaption').some((c) => /^💵/.test(c.payload.caption)), r);
 const priceMid = priceMsg.result.message_id;
@@ -189,8 +189,27 @@ r = await cb(CHANNEL, `dc:${idD}`, pD.result.message_id, { channel: true, userId
 check('sabab post izohida so‘raladi', to(r, DISC).some((c) => /sababdan rad etyapsiz/.test(c.payload.text || '') && c.payload.reply_to_message_id === rootD) && !to(r, CM).length, r);
 r = await groupMsg(DISC, CM, 'Bu model ishlab chiqarilmaydi', rootD, { reply_to_message: { message_id: rootD } });
 check('sabab post izohiga tushdi', to(r, DISC).some((c) => /rad etdi/.test(c.payload.text || '') && /ishlab chiqarilmaydi/.test(c.payload.text) && c.payload.reply_to_message_id === rootD), r);
-check('sotuvchiga eslatma sabab bilan', to(r, SELLER).some((c) => /Menejer rad etdi/.test(c.payload.text || '') && /ishlab chiqarilmaydi/.test(c.payload.text)), r);
+check('botga sabab yuborilmaydi (faqat izohda)', !to(r, SELLER).some((c) => /ishlab chiqarilmaydi/.test(c.payload.text || '')), r);
 check('post 🙅, tugmasiz', calls(r, 'editMessageText').some((c) => /^🙅/.test(c.payload.text) && !buttons([c]).length), r);
+
+console.log('Kanalga a’zo sotuvchiga botga umuman xabar yo‘q');
+r = await newRequest(SELLER2, 'televizor', 1, 'Philips 43 PUS7008', false);
+r = await cb(SELLER2, 'nc_ok');
+const idK = idOf(r);
+const pK = to(r, CHANNEL).find((c) => c.method === 'sendMessage');
+await autoForward(DISC, CHANNEL, pK.result.message_id);
+const rootK = 50000 + pK.result.message_id;
+r = await cb(CHANNEL, `a:${idK}`, pK.result.message_id, { channel: true, userId: CM });
+check('qabul qilindi → botga xabar yo‘q', !to(r, SELLER2).length && to(r, DISC).some((c) => /qabul qildi/.test(c.payload.text || '')), r);
+await groupMsg(DISC, CM, '2 900 000', rootK);
+r = await groupMsg(DISC, CM, '1 kun', rootK);
+const pmK = to(r, DISC).find((c) => /narx keldi/.test(c.payload.text || ''));
+check('narx keldi → faqat izohda (4 tugma), botga hech narsa', !!pmK && buttons([pmK]).join() === `b:${idK},u:${idK},r:${idK},wm:${idK}` && !to(r, SELLER2).length, r);
+r = await cb(DISC, `b:${idK}`, pmK.result.message_id, { group: true, userId: SELLER2 });
+r = await cb(DISC, `bc:${idK}`, 9, { group: true, userId: CM });
+check('tasdiqlandi → botga hech narsa', !to(r, SELLER2).length, r);
+r = await cb(CHANNEL, `d:${idK}`, pK.result.message_id, { channel: true, userId: CM });
+check('sotib olindi → botga hech narsa («Izohni ochish» ham yo‘q)', !to(r, SELLER2).length && to(r, DISC).some((c) => /Sotib olindi/.test(c.payload.text || '')), r);
 
 console.log('Izohda: Mijoz otkaz qildi (tayyor sabab va qo‘lda)');
 // (pricedInThread pastda e'lon qilingan funksiya — hoisting)

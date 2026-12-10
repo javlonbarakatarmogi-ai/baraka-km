@@ -359,23 +359,17 @@ export async function telegramGroupSync(c, r, action) {
   return { posted: true, thread: hasThread(r), link };
 }
 
-// Izohlar ulangan bo'lsa: botda muhokama yo'q — faqat qisqa eslatma va izohga havola
-// Narx kelganda sotuvchiga botda to'liq kartochka + 4 tugma (Sotib olish, Qoniqmadim, Mijoz otkaz qildi, Menejerga yozish)
-export async function telegramPing(c, userId, title, body, link, requestId, action) {
+// Izohlar ulangan bo'lsa: botga hech narsa yuborilmaydi — hamma muhokama va tugmalar kanal post izohlarida.
+// Yagona istisno: sotuvchi kanalga a'zo bo'lmasa (izohlarni ko'ra olmaydi) — kanalga qo'shilish havolasi.
+export async function telegramPing(c, userId, title, body, link, requestId) {
   if (!c.env.TG_BOT_TOKEN) return;
   const r = requestId && await getRequest(c.db, requestId);
-  const isSeller = r && userId === r.seller_id;
-  const join = isSeller ? await joinButton(c, r, userId) : null;
-  const priced = isSeller && action === 'priced' && r.status === 'priced';
-  // Narx kelganda tugmalar izohda — botdagi xabarda «Izohni ochish» ham yo'q
-  const rows = [join && [join], !priced && link && [{ text: '💬 Izohni ochish', url: link }]].filter(Boolean);
-  const kb = rows.length ? inline(rows) : {};
-  for (const row of await all(c.db, 'SELECT l.chat_id, u.* FROM tg_links l JOIN users u ON u.id = l.user_id WHERE l.user_id = ? AND u.active = 1', userId)) {
-    const user = { ...row, id: userId };
-    const html = priced
-      ? `🔔 <b>${esc(title)}</b>\n\n${card(view(r, user), user)}\n\n<i>Sotib olish / otkaz tugmalari kanaldagi post izohida.</i>`
-      : `🔔 <b>${esc(title)}</b>\n${esc(body)}\n\n<i>Yozishmalar kanaldagi post izohlarida.</i>`;
-    c.ctx.waitUntil(send(c, row.chat_id, html, kb));
+  if (!r || userId !== r.seller_id) return;
+  const join = await joinButton(c, r, userId);
+  if (!join) return;
+  for (const row of await all(c.db, 'SELECT l.chat_id FROM tg_links l JOIN users u ON u.id = l.user_id WHERE l.user_id = ? AND u.active = 1', userId)) {
+    c.ctx.waitUntil(send(c, row.chat_id, `🔔 <b>${esc(title)}</b>
+Yozishmalar va tugmalar kanaldagi post izohlarida. Ko‘rish uchun kanalga qo‘shiling.`, inline([[join]])));
   }
 }
 
