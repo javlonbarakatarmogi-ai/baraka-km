@@ -92,12 +92,12 @@ r = await groupMsg(DISC, CM, '5 400 000', root, { reply_to_message: { message_id
 check('muddat so‘raldi', to(r, DISC).some((c) => /qancha vaqtda/.test(c.payload.text || '')), r);
 r = await groupMsg(DISC, CM, '3 kunda keladi'); // guruhning o'zida, zanjirsiz yozilsa ham qabul qilinadi
 const priceMsg = to(r, DISC).find((c) => /narx keldi/.test(c.payload.text || ''));
-check('izohda to‘liq ma’lumot, tugmasiz (menejer sotuvchi tugmalarini ko‘rmaydi)', !!priceMsg && /5 400 000/.test(priceMsg.payload.text) && /3 kunda/.test(priceMsg.payload.text)
-  && /tg:\/\/user\?id=4004/.test(priceMsg.payload.text) && !priceMsg.payload.reply_markup, r);
+check('izohda to‘liq ma’lumot + sotuvchining 4 tugmasi', !!priceMsg && /5 400 000/.test(priceMsg.payload.text) && /3 kunda/.test(priceMsg.payload.text)
+  && /tg:\/\/user\?id=4004/.test(priceMsg.payload.text) && buttons([priceMsg]).join() === 'b:1,u:1,r:1,wm:1', r);
 const sellerPrice = to(r, SELLER).find((c) => /Narx keldi/.test(c.payload.text || ''));
-check('sotuvchiga botda kartochka + 4 tugma (+ kanalga qo‘shilish), «Izohni ochish» yo‘q', to(r, SELLER).length === 1 && !!sellerPrice
-  && /5 400 000/.test(sellerPrice.payload.text) && buttons([sellerPrice]).filter(Boolean).join() === 'b:1,u:1,r:1,wm:1'
-  && !sellerPrice.payload.reply_markup.inline_keyboard.flat().some((b) => b.text === '💬 Izohni ochish'), r);
+check('kanalga a’zo bo‘lmagan sotuvchiga botda faqat «kanalga qo‘shilish» (kartochka, tugma, «Izohni ochish» yo‘q)', to(r, SELLER).length === 1 && !!sellerPrice
+  && !/5 400 000/.test(sellerPrice.payload.text) && !buttons([sellerPrice]).filter(Boolean).length
+  && sellerPrice.payload.reply_markup.inline_keyboard.flat().every((b) => /Kanalga qo‘shilish/.test(b.text)), r);
 check('menejerga botda hech narsa yo‘q', !to(r, CM).length, r);
 check('post holati 💵', calls(r, 'editMessageCaption').some((c) => /^💵/.test(c.payload.caption)), r);
 const priceMid = priceMsg.result.message_id;
@@ -107,17 +107,16 @@ for (const k of ['b', 'u', 'r']) {
   const x = await cb(DISC, `${k}:1`, priceMid, { group: true, userId: CM });
   check(`menejer «${k}» tugmasini bosa olmaydi`, alerts(x).length === 1 && !to(x, DISC).length && !calls(x, 'editMessageReplyMarkup').length, x);
 }
+check('izohda «Sotuvchi maslahatchi tanlaydi» yozuvi', /Sotuvchi maslahatchi tanlaydi/.test(priceMsg.payload.text));
 r = await cb(DISC, 'wm:1', priceMid, { group: true, userId: CM });
 check('menejer bu tugmani bosa olmaydi', alerts(r).some((a) => /tegishli emas/.test(a)), r);
 r = await cb(SELLER, 'wm:1');
-check('botdan bosildi → botda yoziladi (izohga savol yozilmaydi)', to(r, SELLER).some((c) => /Menejerga xabaringizni yozing/.test(c.payload.text || '')) && !to(r, DISC).length, r);
-r = await msg(SELLER, 'Qora rangi bormi?');
-check('botda yozilgan xabar post izohiga tushdi', to(r, DISC).some((c) => /Qora rangi bormi/.test(c.payload.text || '') && c.payload.reply_to_message_id === root), r);
-check('menejerning botiga hech narsa ketmadi', !to(r, CM).length, r);
-r = await cb(DISC, 'wm:1', priceMid, { group: true, userId: SELLER });
 const notePr = to(r, DISC).find((c) => /menejerga xabaringizni/.test(c.payload.text || ''));
-check('izohdan bosildi → xabar izohda so‘raldi', !!notePr && notePr.payload.reply_to_message_id === root, r);
-r = await groupMsg(DISC, SELLER, 'Oq rangi ham bo‘ladimi?', root, { reply_to_message: { message_id: notePr.result.message_id } });
+check('botdan bosildi → xabar izohda so‘raldi', !!notePr && notePr.payload.reply_to_message_id === root, r);
+check('sotuvchiga izohdagi savolga havola', to(r, SELLER).some((c) => (c.payload.reply_markup?.inline_keyboard || []).flat().some((b) => b.url === `https://t.me/c/777/${notePr.result.message_id}?thread=${root}`)), r);
+r2 = await cb(SELLER, 'wm:1');
+check('qayta bosilsa savol takrorlanmaydi', !to(r2, DISC).length && to(r2, SELLER).some((c) => (c.payload.reply_markup?.inline_keyboard || []).flat().some((b) => b.url === `https://t.me/c/777/${notePr.result.message_id}?thread=${root}`)), r2);
+r = await groupMsg(DISC, SELLER, 'Qora rangi bormi?', root, { reply_to_message: { message_id: root } });
 check('menejer izohda belgilandi', to(r, DISC).some((c) => /tg:\/\/user\?id=2002/.test(c.payload.text || '')), r);
 check('botga hech narsa ketmadi', !to(r, CM).length && !to(r, SELLER).length, r);
 
@@ -210,13 +209,8 @@ check('qabul qilindi → botga xabar yo‘q', !to(r, SELLER2).length && to(r, DI
 await groupMsg(DISC, CM, '2 900 000', rootK);
 r = await groupMsg(DISC, CM, '1 kun', rootK);
 const pmK = to(r, DISC).find((c) => /narx keldi/.test(c.payload.text || ''));
-const dmK = to(r, SELLER2).find((c) => /Narx keldi/.test(c.payload.text || ''));
-check('narx keldi → izohda tugmasiz; sotuvchi botida 4 tugma (qo‘shilish havolasisiz)', !!pmK && !pmK.payload.reply_markup && to(r, SELLER2).length === 1
-  && buttons([dmK]).join() === `b:${idK},u:${idK},r:${idK},wm:${idK}`, r);
-r = await cb(DISC, `b:${idK}`, pmK.result.message_id, { group: true, userId: CM });
-check('menejer sotuvchi tanlovini qila olmaydi', alerts(r).length === 1 && !to(r, DISC).length, r);
-r = await cb(SELLER2, `b:${idK}`, 70);
-check('sotuvchi botidan «Sotib olish» → izohda menejerdan tasdiq', to(r, DISC).some((c) => /sotib olishni so‘radi/.test(c.payload.text || '')), r);
+check('narx keldi → faqat izohda (4 tugma), botga hech narsa', !!pmK && buttons([pmK]).join() === `b:${idK},u:${idK},r:${idK},wm:${idK}` && !to(r, SELLER2).length, r);
+r = await cb(DISC, `b:${idK}`, pmK.result.message_id, { group: true, userId: SELLER2 });
 r = await cb(DISC, `bc:${idK}`, 9, { group: true, userId: CM });
 check('tasdiqlandi → botga hech narsa', !to(r, SELLER2).length, r);
 r = await cb(CHANNEL, `d:${idK}`, pK.result.message_id, { channel: true, userId: CM });
@@ -256,7 +250,7 @@ T = await pricedInThread('LG 50 UR78');
 r = await cb(SELLER, `r:${T.id}`, 78);
 check('botda sabab tugmalari', buttons(r).includes(`rr:${T.id}:0`), r);
 r = await cb(SELLER, `bk:${T.id}`, 78);
-check('botda orqaga → 4 tugma', buttons(r).join() === `b:${T.id},u:${T.id},r:${T.id},wm:${T.id}`, r);
+check('botda orqaga → tugmalar izohda (botda yo‘q)', !buttons(r).length, r);
 r = await cb(SELLER, `rr:${T.id}:0`, 78);
 check('izohda: mijoz tomonidan bekor qilindi (Narx qimmat)', to(r, DISC).some((c) => /Mijoz tomonidan bekor qilindi/.test(c.payload.text || '') && /Narx qimmat/.test(c.payload.text) && c.payload.reply_to_message_id === T.rt), r);
 
