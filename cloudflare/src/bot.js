@@ -466,7 +466,10 @@ async function onGroupMessage(c, msg) {
   const replyTo = msg.reply_to_message?.message_id;
   // Guruhning o'zida (izoh zanjirisiz) yozilgan javob ham qabul qilinadi; boshqa postning zanjiridagi xabar — yo'q
   const inThisThread = [root, replyTo].some((x) => x && [st.data.root, st.data.prompt].map(Number).includes(Number(x)));
-  if ((root || replyTo) && !inThisThread) return;
+  if ((root || replyTo) && !inThisThread) { // boshqa so'rov bo'yicha eski savol kutilyapti — bu post izohiga narx yozilgan bo'lishi mumkin
+    await threadPrice(c, user, msg, did); // eski savol holati yangisi bilan almashadi
+    return;
+  }
   return threadInput(c, user, st, msg);
 }
 // Menejer «Narx berish» havolasi orqali post izohiga narxni yozsa (bot savolisiz): narx qabul qilinadi, muddat so'raladi.
