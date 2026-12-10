@@ -137,8 +137,8 @@ function cardButtons(r, user) {
     if (OPEN.includes(r.status)) rows.push([btn('💬 Sotuvchiga yozish', `w:${r.id}`)]);
   }
   if (user.role === 'seller' && r.seller_id === user.id) {
-    // Izohlar ulangan bo'lsa narx kelganda 4 tugma faqat sotuvchining botida (izohda menejer ham ko'radi)
-    if (r.status === 'priced' && hasThread(r)) return sellerThreadButtons(r);
+    // Izohlar ulangan bo'lsa narx kelganda tugmalar kanal post izohida (botda emas; bosa oladigan — faqat sotuvchi)
+    if (r.status === 'priced' && hasThread(r)) return [];
     if (r.status === 'priced') {
       rows.push([btn('✅ Sotib olish', `b:${r.id}`), btn('🙅 Mijoz otkaz qildi', `r:${r.id}`)]);
     }
@@ -225,7 +225,7 @@ async function statusComment(c, r, action) {
   const sel = () => mention(c.db, r.seller_id, r.seller_name);
   switch (action) {
     case 'accepted': return [`✋ ${esc(r.manager_name)} qabul qildi. Muhokama — shu izohlarda.\n💰 Narxni shu yerga raqam bilan yozing, masalan: <code>1 250 000</code>`];
-    case 'priced': return [`💵 ${await sel()}, narx keldi:\n\n${card(view(r, SELLER_VIEW), SELLER_VIEW)}\n\n<i>Sotib olish / otkaz tugmalari sotuvchiga botda yuborildi.</i>`];
+    case 'priced': return [`💵 ${await sel()}, narx keldi:\n\n${card(view(r, SELLER_VIEW), SELLER_VIEW)}\n\n👇 <b>Sotuvchi maslahatchi tanlaydi</b> (${esc(r.seller_name)}). Menejer bu tugmalarni bosa olmaydi.`, sellerThreadButtons(r)];
     case 'buy': return [`🛒 ${esc(r.seller_name)} sotib olishni so‘radi. ${await mgr()}, tasdiqlang:`, [[buyButton(r, false)]]];
     case 'confirmed': return [`✅ ${esc(r.manager_name)} tasdiqladi — mahsulot <b>sotib olish jarayonida</b>. ${await sel()}`];
     case 'purchased': return [`📦 Sotib olindi. So‘rov yopildi. ${await sel()}`];
@@ -358,22 +358,16 @@ export async function telegramGroupSync(c, r, action) {
   return { posted: true, thread: hasThread(r), link };
 }
 
-// Izohlar ulangan bo'lsa: botda muhokama yo'q — faqat qisqa eslatma va izohga havola
-// Narx kelganda sotuvchiga botda to'liq kartochka + 3 tugma (Sotib olish, Mijoz otkaz qildi, Menejerga yozish)
-export async function telegramPing(c, userId, title, body, link, requestId, action) {
+// Botga xabar yuborilmaydi — hamma muhokama va sotuvchi tugmalari kanal post izohlarida.
+// Yagona istisno: sotuvchi kanalga a'zo bo'lmasa (izohlarni ko'ra olmaydi) — kanalga qo'shilish havolasi.
+export async function telegramPing(c, userId, title, body, link, requestId) {
   if (!c.env.TG_BOT_TOKEN) return;
   const r = requestId && await getRequest(c.db, requestId);
-  const isSeller = r && userId === r.seller_id;
-  const join = isSeller ? await joinButton(c, r, userId) : null;
-  const priced = isSeller && action === 'priced' && r.status === 'priced';
-  const rows = [...(priced ? sellerThreadButtons(r) : []), join && [join], link && [{ text: '💬 Izohni ochish', url: link }]].filter(Boolean);
-  const kb = rows.length ? inline(rows) : {};
-  for (const row of await all(c.db, 'SELECT l.chat_id, u.* FROM tg_links l JOIN users u ON u.id = l.user_id WHERE l.user_id = ? AND u.active = 1', userId)) {
-    const user = { ...row, id: userId };
-    const html = priced
-      ? `🔔 <b>${esc(title)}</b>\n\n${card(view(r, user), user)}\n\n<i>Kerakli tugmani bosing. Yozishmalar kanaldagi post izohlarida.</i>`
-      : `🔔 <b>${esc(title)}</b>\n${esc(body)}\n\n<i>Yozishmalar kanaldagi post izohlarida.</i>`;
-    c.ctx.waitUntil(send(c, row.chat_id, html, kb));
+  if (!r || userId !== r.seller_id) return;
+  const join = await joinButton(c, r, userId);
+  if (!join) return;
+  for (const row of await all(c.db, 'SELECT l.chat_id FROM tg_links l JOIN users u ON u.id = l.user_id WHERE l.user_id = ? AND u.active = 1', userId)) {
+    c.ctx.waitUntil(send(c, row.chat_id, `🔔 <b>${esc(title)}</b>\nYozishmalar va tugmalar kanaldagi post izohlarida. Ko‘rish uchun kanalga qo‘shiling.`, inline([[join]])));
   }
 }
 
