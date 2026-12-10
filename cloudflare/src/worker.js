@@ -184,13 +184,13 @@ async function sendPush(c, userId) {
 }
 
 // Holatni o'zgartirish: faqat to'g'ri rol, to'g'ri egasi va to'g'ri bosqichda ruxsat.
-async function transition(c, req, user, { from, to, role, fields = {}, stamp, action }) {
+async function transition(c, req, user, { from, to, role, fields = {}, stamp, action, keep = [] }) {
   if (user.role !== role) throw new HttpError(403, 'Bu amal sizning rolingiz uchun emas');
   const owner = role === 'cm' ? req.manager_id : req.seller_id;
   if (owner !== user.id) throw new HttpError(403, 'Bu so‘rov sizga tegishli emas');
   if (req.status !== from) throw new HttpError(409, `So‘rov holati: «${STATUS_TEXT[req.status]}». Bu amalni bajarib bo‘lmaydi`);
 
-  const sets = ['status = ?', `updated_at = ${NOW}`, `${stamp} = ${NOW}`];
+  const sets = ['status = ?', `updated_at = ${NOW}`, `${stamp} = ${NOW}`, ...keep.map((k) => `${k} = COALESCE(${k}, ${NOW})`)];
   const vals = [to];
   for (const [k, v] of Object.entries(fields)) { sets.push(`${k} = ?`); vals.push(v); }
   // updated_at bo'yicha ham tekshiramiz: bir vaqtda ikki amal bir-birini bosib ketmasin
@@ -501,7 +501,7 @@ export async function requestAction(c, user, id, action, body = {}) {
       if (!price || price <= 0) throw new HttpError(400, 'Narxni to‘g‘ri kiriting');
       const partner = text(body.partner, 200) || null; // ixtiyoriy (botda so'ralmaydi)
       return transition(c, req, user, {
-        from: 'new', to: 'priced', role: 'cm', action: 'priced', stamp: 'priced_at',
+        from: 'new', to: 'priced', role: 'cm', action: 'priced', stamp: 'priced_at', keep: ['accepted_at'], // «Qabul qildim» yo'q: narx berilgan vaqt qabul vaqti ham
         fields: { price, partner, cm_comment: text(body.comment, 1000) },
       });
     }
