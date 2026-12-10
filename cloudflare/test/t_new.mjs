@@ -103,6 +103,11 @@ check('post holati 💵', calls(r, 'editMessageCaption').some((c) => /^💵/.tes
 const priceMid = priceMsg.result.message_id;
 
 console.log('Menejerga yozish (izohda)');
+for (const k of ['b', 'u', 'r']) {
+  const x = await cb(DISC, `${k}:1`, priceMid, { group: true, userId: CM });
+  check(`menejer «${k}» tugmasini bosa olmaydi`, alerts(x).length === 1 && !to(x, DISC).length && !calls(x, 'editMessageReplyMarkup').length, x);
+}
+check('izohda «Sotuvchi maslahatchi tanlaydi» yozuvi', /Sotuvchi maslahatchi tanlaydi/.test(priceMsg.payload.text));
 r = await cb(DISC, 'wm:1', priceMid, { group: true, userId: CM });
 check('menejer bu tugmani bosa olmaydi', alerts(r).some((a) => /tegishli emas/.test(a)), r);
 r = await cb(SELLER, 'wm:1');
