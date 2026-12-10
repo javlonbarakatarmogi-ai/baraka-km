@@ -10,8 +10,8 @@ const to = (r, chat) => r.filter((c) => String(c.payload.chat_id) === String(cha
 await login(SELLER, 'vali'); await login(SELLER2, 'nodira'); await login(CM, 'giyazov'); await login(CM2, 'zoxidov'); await login(ADMIN, 'admin');
 
 console.log('KM kanalini ulash');
-// Botga faqat «kanalga qo‘shiling» havolasi (sotuvchi kanal a’zosi bo‘lmasa) ketishi mumkin — boshqa hech narsa
-const botNoise = (r, who) => to(r, who).filter((c) => !/kanalga qo‘shiling/.test(c.payload.text || ''));
+// Botga faqat qo‘shilish havolasi (sotuvchi kanal yoki izohlar guruhi a’zosi bo‘lmasa) ketishi mumkin — boshqa hech narsa
+const botNoise = (r, who) => to(r, who).filter((c) => !/qo‘shiling/.test(c.payload.text || ''));
 
 let r = await msg(ADMIN, '📣 KM kanali');
 check('ulanmagan holat va yo‘riqnoma', has(r, /kanal yo‘q/) && has(r, /Kanal qo‘shish/) && buttons(r).includes('chb'), r);
@@ -111,7 +111,7 @@ const notePr = to(r, DISC).find((c) => /menejerga xabaringizni/.test(c.payload.t
 check('botdan bosildi → xabar izohda so‘raldi', !!notePr && notePr.payload.reply_to_message_id === root, r);
 check('sotuvchiga izohdagi savolga havola', to(r, SELLER).some((c) => (c.payload.reply_markup?.inline_keyboard || []).flat().some((b) => b.url === `https://t.me/c/777/${notePr.result.message_id}?thread=${root}`)), r);
 r2 = await cb(SELLER, 'wm:1');
-check('qayta bosilsa savol takrorlanmaydi', !to(r2, DISC).length && to(r2, SELLER).some((c) => (c.payload.reply_markup?.inline_keyboard || []).flat().some((b) => b.url === `https://t.me/c/777/${notePr.result.message_id}?thread=${root}`)), r2);
+check('qayta bosilsa savol takrorlanmaydi', !to(r2, DISC).filter((c) => /^send/.test(c.method)).length && to(r2, SELLER).some((c) => (c.payload.reply_markup?.inline_keyboard || []).flat().some((b) => b.url === `https://t.me/c/777/${notePr.result.message_id}?thread=${root}`)), r2);
 r = await groupMsg(DISC, SELLER, 'Qora rangi bormi?', root, { reply_to_message: { message_id: root } });
 check('menejer izohda belgilandi', to(r, DISC).some((c) => /tg:\/\/user\?id=2002/.test(c.payload.text || '')), r);
 check('botga hech narsa ketmadi', !to(r, CM).length && !to(r, SELLER).length, r);
@@ -208,7 +208,10 @@ const fixE = calls(r, 'editMessageReplyMarkup').find((c) => c.payload.chat_id ==
 check('zanjir bog‘langach «Narx berish» izohga havola bo‘ldi', fixE?.payload.reply_markup.inline_keyboard[0][0].url === `https://t.me/c/777/${rootE}?thread=${rootE}`
   && fixE.payload.reply_markup.inline_keyboard[0][0].text === '💰 Narx berish', r);
 await cb(CHANNEL, `dc:${idE}`, pE.result.message_id, { channel: true, userId: CM });
-await groupMsg(DISC, CM, 'Test uchun yopildi', rootE, { reply_to_message: { message_id: rootE } });
+r = await groupMsg(DISC, CM, 'Test uchun yopildi', rootE, { reply_to_message: { message_id: rootE } });
+check('kanal a’zosi, lekin izohlar guruhida yo‘q → botga faqat guruhga qo‘shilish havolasi', to(r, SELLER2).length === 1
+  && to(r, SELLER2)[0].payload.reply_markup.inline_keyboard[0][0].url === 'https://t.me/+invite100777'
+  && /Izohlar guruhiga qo‘shilish/.test(to(r, SELLER2)[0].payload.reply_markup.inline_keyboard[0][0].text), r);
 
 console.log('Izohda: Mijoz otkaz qildi (tayyor sabab va qo‘lda)');
 // (pricedInThread pastda e'lon qilingan funksiya — hoisting)

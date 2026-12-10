@@ -257,22 +257,41 @@ async function goToThread(c, q, r, link, cmd, chatId, messageId) {
   return tg(c, 'editMessageReplyMarkup', { chat_id: chatId, message_id: messageId, reply_markup: { inline_keyboard: rows } });
 }
 
-// Sotuvchi kanalga a'zo bo'lmasa — izohlarni ko'ra olmaydi: kanalga qo'shilish havolasi
-async function joinButton(c, r, userId) {
-  if (!r?.tg_channel_id) return null;
-  const l = await one(c.db, 'SELECT chat_id FROM tg_links WHERE user_id = ? AND chat_id > 0 LIMIT 1', userId);
-  if (!l) return null;
-  const m = await tg(c, 'getChatMember', { chat_id: r.tg_channel_id, user_id: Number(l.chat_id) });
-  if (m?.ok && ['creator', 'administrator', 'member', 'restricted'].includes(m.result.status)) return null;
-  const key = `km_invite:${r.tg_channel_id}`;
+// Sotuvchi kanalga yoki izohlar guruhiga a'zo bo'lmasa — izohdagi tugmalarni ko'rmaydi / belgilanganda xabar olmaydi:
+// qo'shilish havolasi (avval kanal, keyin izohlar guruhi). A'zolik holati tekshiruv uchun settings'ga yoziladi.
+const MEMBER = ['creator', 'administrator', 'member', 'restricted'];
+async function inviteLink(c, chatId) {
+  const key = `km_invite:${chatId}`;
   let link = await setting(c.db, key);
   if (!link) {
-    const x = await tg(c, 'exportChatInviteLink', { chat_id: r.tg_channel_id });
+    const x = await tg(c, 'exportChatInviteLink', { chat_id: chatId });
     if (!x?.ok || !x.result) return null;
     link = x.result;
     await run(c.db, 'INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value', key, link);
   }
-  return { text: '➕ Kanalga qo‘shilish (izohlarni ko‘rish uchun)', url: link };
+  return link;
+}
+async function joinButton(c, r, userId) {
+  if (!r?.tg_channel_id) return null;
+  const l = await one(c.db, 'SELECT chat_id FROM tg_links WHERE user_id = ? AND chat_id > 0 LIMIT 1', userId);
+  if (!l) return null;
+  const status = async (chatId) => {
+    const m = await tg(c, 'getChatMember', { chat_id: chatId, user_id: Number(l.chat_id) });
+    return m?.ok ? m.result.status : `xato: ${m?.description || '—'}`;
+  };
+  const ch = await status(r.tg_channel_id);
+  const gr = r.tg_discussion_id ? await status(r.tg_discussion_id) : null;
+  await run(c.db, 'INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value',
+    `tg_member:${userId}`, JSON.stringify({ at: new Date().toISOString(), request: r.id, channel: ch, group: gr }));
+  if (!MEMBER.includes(ch)) {
+    const link = await inviteLink(c, r.tg_channel_id);
+    return link && { text: '➕ Kanalga qo‘shilish (izohlarni ko‘rish uchun)', url: link };
+  }
+  if (gr && !MEMBER.includes(gr)) {
+    const link = await inviteLink(c, r.tg_discussion_id);
+    return link && { text: '➕ Izohlar guruhiga qo‘shilish (tugmalar va xabarlar uchun)', url: link };
+  }
+  return null;
 }
 // Kanal postiga (izohga) havola: t.me/c/<kanal>/<post>?comment=<izoh>
 // (?comment= havolasi Telegram Desktop'da «Сообщение не найдено» beradi — shuning uchun oddiy havolalar)
@@ -367,7 +386,7 @@ export async function telegramPing(c, userId, title, body, link, requestId) {
   const join = await joinButton(c, r, userId);
   if (!join) return;
   for (const row of await all(c.db, 'SELECT l.chat_id FROM tg_links l JOIN users u ON u.id = l.user_id WHERE l.user_id = ? AND u.active = 1', userId)) {
-    c.ctx.waitUntil(send(c, row.chat_id, `🔔 <b>${esc(title)}</b>\nYozishmalar va tugmalar kanaldagi post izohlarida. Ko‘rish uchun kanalga qo‘shiling.`, inline([[join]])));
+    c.ctx.waitUntil(send(c, row.chat_id, `🔔 <b>${esc(title)}</b>\nYozishmalar va tugmalar kanaldagi post izohlarida. Ko‘rish va xabar olish uchun qo‘shiling.`, inline([[join]])));
   }
 }
 
@@ -868,7 +887,7 @@ async function submitNew(c, chatId, user, data, messageId, skipHistory = false) 
   const full = await getRequest(c.db, r.id);
   const join = await joinButton(c, full, user.id);
   return edit(c, chatId, messageId, `✅ <b>So‘rov №${r.id} yuborildi.</b>\n${esc(r.model)} — ${esc(r.manager_name)} narx yozadi. Javob kelganda shu yerga xabar keladi.\nKuzatish: «⏳ Kutilmoqda».`
-    + (join ? `\n\n⚠️ Menejer bilan yozishma «${esc((await one(c.db, 'SELECT title FROM km_channels WHERE chat_id = ?', full.tg_channel_id))?.title || 'buyurtmalar')}» kanalidagi post izohlarida bo‘ladi. Ko‘rish uchun kanalga qo‘shiling 👇` : ''),
+    + (join ? `\n\n⚠️ Menejer bilan yozishma «${esc((await one(c.db, 'SELECT title FROM km_channels WHERE chat_id = ?', full.tg_channel_id))?.title || 'buyurtmalar')}» kanalidagi post izohlarida bo‘ladi. Ko‘rish uchun qo‘shiling 👇` : ''),
     join ? inline([[join]]) : {});
 }
 
