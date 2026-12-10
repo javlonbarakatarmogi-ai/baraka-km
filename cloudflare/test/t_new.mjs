@@ -79,7 +79,7 @@ console.log('Narx — post izohida');
 r = await cb(CHANNEL, 'p:1', postId, { channel: true, userId: CM });
 const pr = to(r, DISC).find((c) => /narxni shu izohga/.test(c.payload.text || ''));
 check('narx izohda so‘raldi (botda emas)', !!pr && pr.payload.reply_to_message_id === root && !to(r, CM).length, r);
-const goLink = `https://t.me/c/777/${pr.result.message_id}`;
+const goLink = `https://t.me/c/777/${pr.result.message_id}?thread=${root}`;
 check('answerCallbackQuery da url yo‘q (Telegram URL_INVALID beradi)', !calls(r, 'answerCallbackQuery').some((c) => c.payload.url), r);
 check('post tugmasi izohdagi savolga havola bo‘ldi', calls(r, 'editMessageReplyMarkup').some((c) => c.payload.chat_id == CHANNEL
   && c.payload.reply_markup.inline_keyboard[0][0].url === goLink && c.payload.reply_markup.inline_keyboard[0][1].callback_data === 'dc:1'), r);
@@ -95,9 +95,10 @@ const priceMsg = to(r, DISC).find((c) => /narx keldi/.test(c.payload.text || '')
 check('izohda to‘liq ma’lumot, tugmasiz (menejer 4 tugmani ko‘rmaydi)', !!priceMsg && /5 400 000/.test(priceMsg.payload.text) && /3 kunda/.test(priceMsg.payload.text)
   && /tg:\/\/user\?id=4004/.test(priceMsg.payload.text) && !priceMsg.payload.reply_markup, r);
 const sellerPrice = to(r, SELLER).find((c) => /Narx keldi/.test(c.payload.text || ''));
-check('sotuvchiga botda to‘liq kartochka + 4 tugma + izohga havola', !!sellerPrice && /5 400 000/.test(sellerPrice.payload.text) && /3 kunda/.test(sellerPrice.payload.text)
-  && buttons([sellerPrice]).filter(Boolean).join() === 'b:1,u:1,r:1,wm:1'
-  && sellerPrice.payload.reply_markup.inline_keyboard.flat().some((b) => b.url === `https://t.me/c/777/${root}` && b.text === "💬 Izohni ochish"), r);
+check('sotuvchiga botda to‘liq kartochka + 3 tugma («Qoniqmadim» yo‘q) + izohga havola', !!sellerPrice && /5 400 000/.test(sellerPrice.payload.text) && /3 kunda/.test(sellerPrice.payload.text)
+  && buttons([sellerPrice]).filter(Boolean).join() === 'b:1,r:1,wm:1'
+  && !sellerPrice.payload.reply_markup.inline_keyboard.flat().some((b) => /Qoniqmadim/.test(b.text))
+  && sellerPrice.payload.reply_markup.inline_keyboard.flat().some((b) => b.url === `https://t.me/c/777/${root}?thread=${root}` && b.text === "💬 Izohni ochish"), r);
 check('menejerga botda hech narsa yo‘q', !to(r, CM).length, r);
 check('post holati 💵', calls(r, 'editMessageCaption').some((c) => /^💵/.test(c.payload.caption)), r);
 const priceMid = priceMsg.result.message_id;
@@ -108,9 +109,9 @@ check('menejer bu tugmani bosa olmaydi', alerts(r).some((a) => /tegishli emas/.t
 r = await cb(SELLER, 'wm:1');
 const notePr = to(r, DISC).find((c) => /menejerga xabaringizni/.test(c.payload.text || ''));
 check('botdan bosildi → xabar izohda so‘raldi', !!notePr && notePr.payload.reply_to_message_id === root, r);
-check('sotuvchiga izohdagi savolga havola', to(r, SELLER).some((c) => (c.payload.reply_markup?.inline_keyboard || []).flat().some((b) => b.url === `https://t.me/c/777/${notePr.result.message_id}`)), r);
+check('sotuvchiga izohdagi savolga havola', to(r, SELLER).some((c) => (c.payload.reply_markup?.inline_keyboard || []).flat().some((b) => b.url === `https://t.me/c/777/${notePr.result.message_id}?thread=${root}`)), r);
 r2 = await cb(SELLER, 'wm:1');
-check('qayta bosilsa savol takrorlanmaydi', !to(r2, DISC).length && to(r2, SELLER).some((c) => (c.payload.reply_markup?.inline_keyboard || []).flat().some((b) => b.url === `https://t.me/c/777/${notePr.result.message_id}`)), r2);
+check('qayta bosilsa savol takrorlanmaydi', !to(r2, DISC).length && to(r2, SELLER).some((c) => (c.payload.reply_markup?.inline_keyboard || []).flat().some((b) => b.url === `https://t.me/c/777/${notePr.result.message_id}?thread=${root}`)), r2);
 r = await groupMsg(DISC, SELLER, 'Qora rangi bormi?', root, { reply_to_message: { message_id: root } });
 check('menejer izohda belgilandi', to(r, DISC).some((c) => /tg:\/\/user\?id=2002/.test(c.payload.text || '')), r);
 check('botga hech narsa ketmadi', !to(r, CM).length && !to(r, SELLER).length, r);
@@ -174,8 +175,17 @@ check('yangi post: Qabul qildim + Rad etish', JSON.stringify(buttons([pD])) === 
 await autoForward(DISC, CHANNEL, pD.result.message_id);
 const rootD = 50000 + pD.result.message_id;
 r = await cb(CHANNEL, `a:${idD}`, pD.result.message_id, { channel: true, userId: CM });
-check('qabul qilingach: Narx berish + Rad etish', buttons(calls(r, 'editMessageText')).join() === `p:${idD},dc:${idD}`, r);
+const kbD = calls(r, 'editMessageText')[0]?.payload.reply_markup.inline_keyboard[0] || [];
+check('qabul qilingach: «Narx berish» — izohga to‘g‘ridan-to‘g‘ri havola + Rad etish', kbD[0]?.text === '💰 Narx berish'
+  && kbD[0]?.url === `https://t.me/c/777/${rootD}?thread=${rootD}` && kbD[1]?.callback_data === `dc:${idD}`, r);
 check('qabul qilingach muhokama izohlarda boshlandi', to(r, DISC).some((c) => /qabul qildi/.test(c.payload.text || '') && c.payload.reply_to_message_id === rootD), r);
+r = await groupMsg(DISC, CM, 'Qaysi rangi kerak?', rootD);
+check('oddiy yozishma narx deb olinmaydi', !to(r, DISC).length, r);
+r = await groupMsg(DISC, CM2, '3 500 000', rootD);
+check('boshqa menejer yozgan raqam narx emas', !to(r, DISC).some((c) => /qancha vaqtda/.test(c.payload.text || '')), r);
+r = await groupMsg(DISC, CM, '3 500 000', rootD);
+check('izohga to‘g‘ridan-to‘g‘ri yozilgan narx → muddat so‘raldi («Narxni izohga yozish» tugmasisiz)', to(r, DISC).some((c) => /3 500 000/.test(c.payload.text || '') && /qancha vaqtda/.test(c.payload.text))
+  && !JSON.stringify(r).includes('Narxni izohga yozish'), r);
 r = await cb(CHANNEL, `dc:${idD}`, pD.result.message_id, { channel: true, userId: CM2 });
 check('boshqa menejer rad eta olmaydi', alerts(r).some((a) => /tegishli emas|rolingiz/.test(a)), r);
 r = await cb(CHANNEL, `dc:${idD}`, pD.result.message_id, { channel: true, userId: CM });
@@ -184,6 +194,21 @@ r = await groupMsg(DISC, CM, 'Bu model ishlab chiqarilmaydi', rootD, { reply_to_
 check('sabab post izohiga tushdi', to(r, DISC).some((c) => /rad etdi/.test(c.payload.text || '') && /ishlab chiqarilmaydi/.test(c.payload.text) && c.payload.reply_to_message_id === rootD), r);
 check('sotuvchiga eslatma sabab bilan', to(r, SELLER).some((c) => /Menejer rad etdi/.test(c.payload.text || '') && /ishlab chiqarilmaydi/.test(c.payload.text)), r);
 check('post 🙅, tugmasiz', calls(r, 'editMessageText').some((c) => /^🙅/.test(c.payload.text) && !buttons([c]).length), r);
+
+console.log('Izohlar zanjiri qabul qilingandan keyin bog‘lansa');
+r = await newRequest(SELLER2, 'televizor', 1, 'Bosch Serie 6 HBA', false);
+r = await cb(SELLER2, 'nc_ok');
+const idE = idOf(r);
+const pE = to(r, CHANNEL).find((c) => c.method === 'sendMessage');
+r = await cb(CHANNEL, `a:${idE}`, pE.result.message_id, { channel: true, userId: CM });
+check('zanjir yo‘q paytda qabul qilindi', alerts(r).some((a) => /Qabul qilindi/.test(a)), r);
+r = await autoForward(DISC, CHANNEL, pE.result.message_id);
+const rootE = 50000 + pE.result.message_id;
+const fixE = calls(r, 'editMessageReplyMarkup').find((c) => c.payload.chat_id == CHANNEL && c.payload.message_id === pE.result.message_id);
+check('zanjir bog‘langach «Narx berish» izohga havola bo‘ldi', fixE?.payload.reply_markup.inline_keyboard[0][0].url === `https://t.me/c/777/${rootE}?thread=${rootE}`
+  && fixE.payload.reply_markup.inline_keyboard[0][0].text === '💰 Narx berish', r);
+await cb(CHANNEL, `dc:${idE}`, pE.result.message_id, { channel: true, userId: CM });
+await groupMsg(DISC, CM, 'Test uchun yopildi', rootE, { reply_to_message: { message_id: rootE } });
 
 console.log('Izohda: Mijoz otkaz qildi (tayyor sabab va qo‘lda)');
 // (pricedInThread pastda e'lon qilingan funksiya — hoisting)
@@ -203,7 +228,7 @@ let T = await pricedInThread('Sony Bravia 65 X90');
 r = await cb(DISC, `r:${T.id}`, T.mid, { group: true, userId: SELLER });
 check('sabab tugmalari (4 tayyor + qo‘lda + orqaga)', buttons(r).join() === `rr:${T.id}:0,rr:${T.id}:1,rr:${T.id}:2,rr:${T.id}:3,rx:${T.id},bk:${T.id}`, r);
 r = await cb(DISC, `bk:${T.id}`, T.mid, { group: true, userId: SELLER });
-check('orqaga → yana 4 tugma', buttons(r).join() === `b:${T.id},u:${T.id},r:${T.id},wm:${T.id}`, r);
+check('orqaga → yana 3 tugma', buttons(r).join() === `b:${T.id},r:${T.id},wm:${T.id}`, r);
 r = await cb(DISC, `rr:${T.id}:2`, T.mid, { group: true, userId: SELLER });
 check('izohda: mijoz tomonidan bekor qilindi + sabab', to(r, DISC).some((c) => /Mijoz tomonidan bekor qilindi/.test(c.payload.text || '') && /Boshqa joydan olindi/.test(c.payload.text) && c.payload.reply_to_message_id === T.rt), r);
 check('tugmalar olib tashlandi', calls(r, 'editMessageReplyMarkup').some((c) => c.payload.message_id === T.mid && !c.payload.reply_markup.inline_keyboard.length), r);
@@ -219,7 +244,7 @@ T = await pricedInThread('LG 50 UR78');
 r = await cb(SELLER, `r:${T.id}`, 78);
 check('botda sabab tugmalari', buttons(r).includes(`rr:${T.id}:0`), r);
 r = await cb(SELLER, `bk:${T.id}`, 78);
-check('botda orqaga → 4 tugma', buttons(r).join() === `b:${T.id},u:${T.id},r:${T.id},wm:${T.id}`, r);
+check('botda orqaga → 3 tugma', buttons(r).join() === `b:${T.id},r:${T.id},wm:${T.id}`, r);
 r = await cb(SELLER, `rr:${T.id}:0`, 78);
 check('izohda: mijoz tomonidan bekor qilindi (Narx qimmat)', to(r, DISC).some((c) => /Mijoz tomonidan bekor qilindi/.test(c.payload.text || '') && /Narx qimmat/.test(c.payload.text) && c.payload.reply_to_message_id === T.rt), r);
 
