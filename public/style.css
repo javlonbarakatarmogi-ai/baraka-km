@@ -347,3 +347,27 @@ button.btn.gold { background: linear-gradient(180deg, #f2c83a, var(--gold)); col
 main:has(.kboard) { max-width: none; } /* doska — butun ekran kengligida */
 .kc-eta { font-size: 13.5px; font-weight: 800; color: #e5673b; margin-top: 4px; } /* Sotib olishda: kelish sanasi va qolgan kun */
 .kc-eta.late { color: var(--red); text-decoration: underline wavy; text-underline-offset: 3px; } /* muddat o‘tib ketgan */
+
+/* ---------- Doska: surish va savollar oynasi (board.js) ---------- */
+.kboard-hint { margin: -6px 0 12px; }
+.view-switch .hint { margin: 0; }
+.kcard.movable { cursor: grab; }
+.kcard.dragging { opacity: .45; }
+.kcol { border-radius: 10px; transition: background .12s, opacity .12s; }
+.kcol.drop-ok { background: var(--navy-50); outline: 2px dashed var(--navy-100); outline-offset: 2px; }
+.kcol.drop-over { background: #dfe8fb; outline-color: var(--navy); }
+.kcol.drop-no { opacity: .45; }
+.kc-acts { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 8px; }
+.kc-acts .btn { padding: 5px 10px; font-size: 12.5px; }
+.kmodal { border: 0; border-radius: 14px; padding: 0; width: min(440px, calc(100vw - 24px)); box-shadow: 0 20px 60px rgba(15, 23, 42, .3); }
+.kmodal::backdrop { background: rgba(15, 23, 42, .45); }
+.kmodal form { padding: 20px 22px; }
+.kmodal h3 { margin: 0 0 4px; font-size: 18px; }
+.kmodal-sub { color: var(--muted); font-size: 13.5px; margin-bottom: 4px; }
+.kmodal-err { margin-top: 10px; padding: 8px 10px; border-radius: 8px; background: #fdecec; color: var(--red); font-size: 13.5px; font-weight: 600; }
+.kmodal .actions { display: flex; gap: 8px; margin-top: 16px; }
+.kmodal-choices { display: flex; flex-direction: column; gap: 8px; margin-top: 12px; }
+.kmodal-choices .btn { justify-content: flex-start; text-align: left; }
+.kmodal-reasons label { display: flex; align-items: center; gap: 8px; font-size: 14px; color: var(--text); font-weight: 500; margin: 6px 0; cursor: pointer; letter-spacing: 0; }
+.kmodal-reasons input { width: auto; margin: 0; }
+.kmodal textarea { min-height: 70px; }

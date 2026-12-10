@@ -1,6 +1,6 @@
 // «Keladi» muddati: sanaga aylanadi va har kuni qolgan kun kamayadi (sayt, Doska).
 import assert from 'node:assert/strict';
-import { etaDays, etaInfo, etaText } from '../../public/eta.js';
+import { etaDays, etaInfo, etaText, etaArrival, etaFor } from '../../public/eta.js';
 
 const at = (s) => Date.parse(s.replace(' ', 'T') + '+05:00'); // Toshkent vaqti
 let ok = 0;
@@ -40,5 +40,14 @@ t('oy oxiridan o‘tish: 30.12 + 5 kun = 04.01', () => {
 t('raqamsiz matn o‘zgarmaydi', () => {
   assert.deepEqual(etaText('tez orada', priced, at('2026-12-11 09:00:00')), { text: 'Keladi: tez orada', late: false });
   assert.equal(etaText('5 kun', null).text, 'Keladi: 5 kun');
+});
+t('sotuvchi/menejer uchun: kelish kuni (vaqtsiz) orqali ham xuddi shunday', () => {
+  assert.equal(etaArrival('5 kun', priced), '2026-12-15');
+  assert.equal(etaArrival('tez orada', priced), null);
+  const now = at('2026-12-11 09:00:00');
+  assert.deepEqual(etaFor({ cm_comment: '5 kun', eta_arrive: '2026-12-15' }, now), etaText('5 kun', priced, now));
+  assert.deepEqual(etaFor({ cm_comment: '5 kun', priced_at: priced }, now), etaText('5 kun', priced, now));
+  assert.equal(etaFor({ cm_comment: '5 kun', eta_arrive: '2026-12-15' }, at('2026-12-17 08:00:00')).text, 'Kechikdi: 2 kun (15.12 edi)');
+  assert.equal(etaFor({ cm_comment: null }), null);
 });
 console.log(`t_eta: ${ok} ok, 0 fail`);

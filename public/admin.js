@@ -2,7 +2,7 @@
 // Vaqt ma'lumotlari faqat shu yerda ko'rinadi.
 
 import { call, esc, money, toast, duration, dateTime, STATUS, ROLE_TEXT } from './lib.js';
-import { etaText } from './eta.js';
+import { renderBoard as drawBoard, boardBusy } from './board.js';
 
 const REFRESH_MS = 15000;
 const SLOW_ANSWER_MIN = 30; // shundan uzoq javob — sariq bilan belgilanadi
@@ -44,7 +44,7 @@ export function renderAdmin(root, categories) {
     <div id="admin-tools"></div>
     <section id="admin-body"><div class="empty">Yuklanmoqda…</div></section>`;
   stopAdmin();
-  A.timer = setInterval(() => { if (['dashboard', 'board', 'requests'].includes(A.section)) load(true); }, REFRESH_MS);
+  A.timer = setInterval(() => { if (['dashboard', 'board', 'requests'].includes(A.section) && !boardBusy()) load(true); }, REFRESH_MS);
   show(A.section);
 }
 
@@ -397,50 +397,7 @@ function waiting(m) {
 }
 
 // ---------- Doska: har menejer uchun buyurtmalar ustunlarda (holat bo'yicha) ----------
-const COLUMNS = [
-  { id: 'new', title: 'Yangi murojaat', hint: 'qabul qilinmagan', color: 'var(--gold)', test: (r) => r.status === 'new' && !r.accepted_at },
-  { id: 'accepted', title: 'Qabul qilindi', hint: 'narx tayyorlanmoqda', color: '#93b4f7', test: (r) => r.status === 'new' && !!r.accepted_at },
-  { id: 'priced', title: 'Narx berildi', hint: 'sotuvchi javobi kutilmoqda', color: '#1d4ed8', test: (r) => r.status === 'priced' },
-  { id: 'buy', title: 'Sotib olishda', hint: 'tasdiq va xarid', color: '#e5673b', test: (r) => r.status === 'buy' },
-  { id: 'rejected', title: 'Bekor bo‘lgan', hint: 'rad etilgan', color: 'var(--red)', test: (r) => r.status === 'rejected' },
-];
-const COLUMN_LIMIT = 30; // yakunlangan ustunlarda birinchi 30 ta, qolgani «Yana» tugmasida
-
-// Kartochkadagi vaqt: ustunga qarab — qancha kutyapti yoki qachon yopildi
-function cardTime(r, col) {
-  const since = (at) => (at ? duration((Date.now() - Date.parse(at.replace(' ', 'T') + '+05:00')) / 60000) : '—');
-  if (col === 'new') return `<span class="wait">⏳ ${since(r.created_at)} kutmoqda</span>`;
-  if (col === 'accepted') return `✋ ${since(r.created_at)} oldin kelgan`;
-  if (col === 'priced') return `💵 javob vaqti: ${duration(r.answer_min)}`;
-  if (col === 'buy') return r.buy_confirmed_at ? '✅ tasdiqlandi, xarid' : '🛒 tasdiq kutilmoqda';
-  if (col === 'done') return `📦 ${dateTime(r.purchased_at)}`;
-  return `🚫 ${dateTime(r.decided_at)}`;
-}
-
-function boardCard(r, col) {
-  const open = A.board.open.has(r.id);
-  const extra = [r.color, r.memory].filter(Boolean).join(', ');
-  return `
-    <div class="kcard ${open ? 'open' : ''}" data-card="${r.id}">
-      <div class="kc-title">№${r.id} · ${esc(r.model)}</div>
-      <div class="kc-date">${dateTime(r.created_at)}</div>
-      <div class="kc-state">${cardTime(r, col)}</div>
-      <div class="kc-who">${esc(r.seller_name)} · ${esc(r.branch)}</div>
-      ${r.price != null ? `<div class="kc-price">${money(r.price)}${r.cm_comment && col !== 'buy' ? ` <span>· ${esc(r.cm_comment)}</span>` : ''}</div>` : ''}
-      ${col === 'buy' && r.cm_comment ? (() => { const e = etaText(r.cm_comment, r.priced_at); return `<div class="kc-eta${e.late ? ' late' : ''}" title="Menejer yozgan: ${esc(r.cm_comment)}">⏱ ${esc(e.text)}</div>`; })() : ''}
-      ${r.status === 'rejected' && r.reject_reason ? `<div class="kc-reason">Sabab: ${esc(r.reject_reason)}</div>` : ''}
-      <div class="kc-more">
-        ${extra ? `<div><b>Rang / xotira:</b> ${esc(extra)}</div>` : ''}
-        ${r.details ? `<div><b>Ma’lumot:</b> ${esc(r.details)}</div>` : ''}
-        ${r.customer ? `<div><b>Mijoz:</b> ${esc(r.customer)}</div>` : ''}
-        ${r.partner ? `<div><b>Hamkor:</b> ${esc(r.partner)}</div>` : ''}
-        ${r.reopen_count ? `<div><b>Qayta so‘ralgan:</b> ${r.reopen_count} marta${r.prev_price ? ` (oldingi narx ${money(r.prev_price)})` : ''}</div>` : ''}
-        <div><b>Bosqichlar:</b> yuborildi ${dateTime(r.created_at)}${r.priced_at ? ` → narx ${dateTime(r.priced_at)}` : ''}${r.decided_at ? ` → qaror ${dateTime(r.decided_at)}` : ''}${r.purchased_at ? ` → sotib olindi ${dateTime(r.purchased_at)}` : ''}</div>
-      </div>
-      <div class="kc-foot"><span title="${esc(r.category)}">${esc(r.category)}</span><button class="kc-dots" type="button" title="Batafsil">•••</button></div>
-    </div>`;
-}
-
+// Ustunlar, kartalar va surish — board.js (menejer va sotuvchi ham shuni ishlatadi)
 function renderBoard(list) {
   const openCount = (id) => list.filter((r) => r.manager_id === id && ['new', 'priced', 'buy'].includes(r.status)).length;
   // Menejerlar: ochiq buyurtmasi ko'pi oldinda
@@ -452,29 +409,14 @@ function renderBoard(list) {
       <button class="kmgr-btn ${String(m.id) === A.board.manager ? 'on' : ''}" data-mgr="${m.id}">${esc(m.name)}
         <span class="kbadge">${openCount(m.id)}</span></button>`).join('')}
     </div>
-    <div class="kboard">${COLUMNS.map((col) => {
-      const items = mine.filter(col.test);
-      const limit = A.board.more.has(col.id) ? items.length : COLUMN_LIMIT;
-      return `
-      <section class="kcol" style="--col:${col.color}">
-        <header><span class="kc-name" title="${col.hint}">${col.title}</span><span class="kbadge">${items.length}</span></header>
-        <div class="kcol-body">
-          ${items.slice(0, limit).map((r) => boardCard(r, col.id)).join('') || '<div class="kempty">—</div>'}
-          ${items.length > limit ? `<button class="btn small light kmore" data-more="${col.id}">Yana ${items.length - limit} ta</button>` : ''}
-        </div>
-      </section>`;
-    }).join('')}
-    </div>`;
+    <div class="hint kboard-hint">Kartani boshqa ustunga suring (yoki «➜ Ko‘chirish»): siz menejer yoki sotuvchi nomidan amal bajarasiz, javob Telegramga ham boradi.</div>
+    <div id="kboard-wrap"></div>`;
   body().querySelectorAll('[data-mgr]').forEach((b) => b.addEventListener('click', () => {
     A.board.manager = b.dataset.mgr; A.lastJson = ''; renderBoard(list);
   }));
-  body().querySelectorAll('[data-card]').forEach((c) => c.addEventListener('click', () => {
-    const id = Number(c.dataset.card);
-    if (c.classList.toggle('open')) A.board.open.add(id); else A.board.open.delete(id);
-  }));
-  body().querySelectorAll('[data-more]').forEach((b) => b.addEventListener('click', () => {
-    A.board.more.add(b.dataset.more); renderBoard(list);
-  }));
+  drawBoard(document.getElementById('kboard-wrap'), mine, {
+    role: 'admin', showTimes: true, ui: A.board, reload: () => { A.lastJson = ''; return load(true); },
+  });
 }
 
 // ---------- So'rovlar (vaqtlar bilan) ----------

@@ -5,6 +5,7 @@
 // MUHIM: vaqt ma'lumotlari (qachon yuborildi, necha daqiqada javob berildi) faqat adminga beriladi.
 
 import { serveStatic } from './static.js';
+import { etaArrival } from '../../public/eta.js';
 import { handleTelegram, telegramNotify, telegramPing, telegramGroupSync, setupTelegram, telegramStatus, telegramHealth } from './bot.js';
 
 const NOW = "datetime('now','+5 hours')";
@@ -89,7 +90,8 @@ const TIME_FIELDS = ['buy_confirmed_at', 'created_at', 'priced_at', 'decided_at'
 // Sotuvchi va menejerga vaqt ma'lumotlari umuman yuborilmaydi
 function forUser(req, user) {
   if (!req || user.role === 'admin') return req;
-  const copy = { ...req, accepted: !!req.accepted_at, confirmed: !!req.buy_confirmed_at }; // vaqtsiz belgi: menejer ko'rib chiqyapti
+  const copy = { ...req, accepted: !!req.accepted_at, confirmed: !!req.buy_confirmed_at, // vaqtsiz belgi: menejer ko'rib chiqyapti
+    eta_arrive: etaArrival(req.cm_comment, req.priced_at) }; // faqat kelish kuni (Doska: «N kun qoldi»)
   for (const f of TIME_FIELDS) delete copy[f];
   return copy;
 }
@@ -185,9 +187,12 @@ async function sendPush(c, userId) {
 
 // Holatni o'zgartirish: faqat to'g'ri rol, to'g'ri egasi va to'g'ri bosqichda ruxsat.
 async function transition(c, req, user, { from, to, role, fields = {}, stamp, action }) {
-  if (user.role !== role) throw new HttpError(403, 'Bu amal sizning rolingiz uchun emas');
-  const owner = role === 'cm' ? req.manager_id : req.seller_id;
-  if (owner !== user.id) throw new HttpError(403, 'Bu so‘rov sizga tegishli emas');
+  // Bosh admin saytdagi Doskada istalgan qadamni menejer yoki sotuvchi nomidan bajara oladi
+  if (user.role !== 'admin') {
+    if (user.role !== role) throw new HttpError(403, 'Bu amal sizning rolingiz uchun emas');
+    const owner = role === 'cm' ? req.manager_id : req.seller_id;
+    if (owner !== user.id) throw new HttpError(403, 'Bu so‘rov sizga tegishli emas');
+  }
   if (req.status !== from) throw new HttpError(409, `So‘rov holati: «${STATUS_TEXT[req.status]}». Bu amalni bajarib bo‘lmaydi`);
 
   const sets = ['status = ?', `updated_at = ${NOW}`, `${stamp} = ${NOW}`];
@@ -468,7 +473,7 @@ async function api(c, method, path, body, user, query) {
 
   if (method === 'POST' && path === '/api/requests') return createRequest(c, user, body);
 
-  const m = path.match(/^\/api\/requests\/(\d+)\/(price|buy|reject|purchased|reopen|accept)$/);
+  const m = path.match(/^\/api\/requests\/(\d+)\/(price|buy|reject|purchased|reopen|accept|decline|confirm)$/);
   if (method === 'POST' && m) return requestAction(c, user, m[1], m[2], body);
   throw new HttpError(404, 'Topilmadi');
 }

@@ -1,0 +1,298 @@
+// Doska (kanban): so'rovlar holat bo'yicha ustunlarda. Kartani boshqa ustunga surish —
+// Telegram botdagi tugma bilan bir xil amal: kerakli savollar shu yerda so'raladi, javob esa
+// server orqali Telegramga ham boradi (kanal posti izohi va botga xabar).
+// Admin (vaqtlar bilan), menejer va sotuvchi (vaqtsiz) bir xil moduldan foydalanadi.
+
+import { call, esc, money, toast, duration, dateTime } from './lib.js';
+import { etaFor } from './eta.js';
+
+export const COLUMNS = [
+  { id: 'new', title: 'Yangi murojaat', hint: 'qabul qilinmagan', color: 'var(--gold)', test: (r) => r.status === 'new' && !accepted(r) },
+  { id: 'accepted', title: 'Qabul qilindi', hint: 'narx tayyorlanmoqda', color: '#93b4f7', test: (r) => r.status === 'new' && accepted(r) },
+  { id: 'priced', title: 'Narx berildi', hint: 'sotuvchi javobi kutilmoqda', color: '#1d4ed8', test: (r) => r.status === 'priced' },
+  { id: 'buy', title: 'Sotib olishda', hint: 'tasdiq va xarid', color: '#e5673b', test: (r) => r.status === 'buy' },
+  { id: 'rejected', title: 'Bekor bo‘lgan', hint: 'rad etilgan', color: 'var(--red)', test: (r) => r.status === 'rejected' },
+];
+const COLUMN_LIMIT = 30; // har ustunda birinchi 30 ta, qolgani «Yana» tugmasida
+const REFUSE_REASONS = ['Narx qimmat', 'Muddati uzoq', 'Boshqa joydan olindi', 'Fikridan qaytdi']; // botdagi bilan bir xil
+
+// Admin yozuvida vaqtlar bor, menejer/sotuvchida — faqat belgilar
+const accepted = (r) => !!(r.accepted_at || r.accepted);
+const confirmed = (r) => !!(r.buy_confirmed_at || r.confirmed);
+const colOf = (r) => COLUMNS.find((c) => c.test(r))?.id;
+
+// Qaysi ustundan qaysi ustunga kim sura oladi (botdagi tugmalar bilan bir xil qoidalar).
+// Har biri: [amal, kim bajaradi]
+const MOVES = {
+  'new>accepted': [['accept', 'cm']],
+  'new>priced': [['price', 'cm']],
+  'accepted>priced': [['price', 'cm']],
+  'new>rejected': [['decline', 'cm'], ['reject', 'seller']],
+  'accepted>rejected': [['decline', 'cm'], ['reject', 'seller']],
+  'priced>buy': [['buy', 'seller']],
+  'priced>rejected': [['reject', 'seller']],
+};
+// Admin hammasini (menejer yoki sotuvchi nomidan) bajara oladi
+const movesFor = (role, from, to) => (MOVES[`${from}>${to}`] || []).filter(([, who]) => role === 'admin' || role === who);
+const targetsFor = (role, r) => COLUMNS.map((c) => c.id).filter((to) => movesFor(role, colOf(r), to).length);
+
+let B = null; // joriy doska holati
+let busy = false; // surish yoki oyna ochiq — avtomatik yangilanish doskani qayta chizmasin
+export const boardBusy = () => busy;
+
+// opts: { role, showTimes, ui: { open: Set, more: Set }, reload: async () => {} }
+export function renderBoard(el, list, opts) {
+  B = { el, list, ...opts };
+  el.innerHTML = `<div class="kboard">${COLUMNS.map((col) => {
+    const items = list.filter(col.test);
+    const limit = opts.ui.more.has(col.id) ? items.length : COLUMN_LIMIT;
+    return `
+      <section class="kcol" style="--col:${col.color}" data-col="${col.id}">
+        <header><span class="kc-name" title="${col.hint}">${col.title}</span><span class="kbadge">${items.length}</span></header>
+        <div class="kcol-body">
+          ${items.slice(0, limit).map((r) => card(r, col.id)).join('') || '<div class="kempty">—</div>'}
+          ${items.length > limit ? `<button class="btn small light kmore" data-more="${col.id}">Yana ${items.length - limit} ta</button>` : ''}
+        </div>
+      </section>`;
+  }).join('')}</div>`;
+  bind();
+}
+
+function cardTime(r, col) {
+  if (!B.showTimes) {
+    return {
+      new: '<span class="wait">⏳ qabul kutilmoqda</span>', accepted: '✋ menejer ko‘rib chiqyapti', priced: '💵 narx berildi',
+      buy: confirmed(r) ? '✅ tasdiqlandi, xarid' : '🛒 tasdiq kutilmoqda', rejected: '🚫 bekor qilindi',
+    }[col];
+  }
+  const since = (at) => (at ? duration((Date.now() - Date.parse(at.replace(' ', 'T') + '+05:00')) / 60000) : '—');
+  if (col === 'new') return `<span class="wait">⏳ ${since(r.created_at)} kutmoqda</span>`;
+  if (col === 'accepted') return `✋ ${since(r.created_at)} oldin kelgan`;
+  if (col === 'priced') return `💵 javob vaqti: ${duration(r.answer_min)}`;
+  if (col === 'buy') return confirmed(r) ? '✅ tasdiqlandi, xarid' : '🛒 tasdiq kutilmoqda';
+  return `🚫 ${dateTime(r.decided_at)}`;
+}
+
+function card(r, col) {
+  const open = B.ui.open.has(r.id);
+  const extra = [r.color, r.memory].filter(Boolean).join(', ');
+  const targets = targetsFor(B.role, r);
+  const canConfirm = col === 'buy' && !confirmed(r) && ['cm', 'admin'].includes(B.role);
+  const eta = col === 'buy' ? etaFor(r) : null;
+  const who = B.role === 'seller' ? `Menejer: ${esc(r.manager_name)}` : `${esc(r.seller_name)} · ${esc(r.branch)}`;
+  return `
+    <div class="kcard ${open ? 'open' : ''} ${targets.length ? 'movable' : ''}" data-card="${r.id}" ${targets.length ? 'draggable="true"' : ''}>
+      <div class="kc-title">№${r.id} · ${esc(r.model)}</div>
+      ${r.created_at ? `<div class="kc-date">${dateTime(r.created_at)}</div>` : ''}
+      <div class="kc-state">${cardTime(r, col)}</div>
+      <div class="kc-who">${who}</div>
+      ${r.price != null ? `<div class="kc-price">${money(r.price)}${r.cm_comment && col !== 'buy' ? ` <span>· ${esc(r.cm_comment)}</span>` : ''}</div>` : ''}
+      ${eta ? `<div class="kc-eta${eta.late ? ' late' : ''}" title="Menejer yozgan: ${esc(r.cm_comment)}">⏱ ${esc(eta.text)}</div>` : ''}
+      ${r.status === 'rejected' && r.reject_reason ? `<div class="kc-reason">Sabab: ${esc(r.reject_reason)}</div>` : ''}
+      ${canConfirm || targets.length ? `<div class="kc-acts">
+        ${canConfirm ? `<button class="btn small green" type="button" data-confirm="${r.id}">✅ Tasdiqlash</button>` : ''}
+        ${targets.length ? `<button class="btn small light" type="button" data-move="${r.id}" title="Yoki kartani sichqoncha bilan boshqa ustunga suring">➜ Ko‘chirish</button>` : ''}
+      </div>` : ''}
+      <div class="kc-more">
+        ${extra ? `<div><b>Rang / xotira:</b> ${esc(extra)}</div>` : ''}
+        ${r.details ? `<div><b>Ma’lumot:</b> ${esc(r.details)}</div>` : ''}
+        ${r.customer ? `<div><b>Mijoz:</b> ${esc(r.customer)}</div>` : ''}
+        ${r.partner ? `<div><b>Hamkor:</b> ${esc(r.partner)}</div>` : ''}
+        ${B.role !== 'seller' ? '' : `<div><b>Filial:</b> ${esc(r.branch)}</div>`}
+        ${r.reopen_count ? `<div><b>Qayta so‘ralgan:</b> ${r.reopen_count} marta${r.prev_price ? ` (oldingi narx ${money(r.prev_price)})` : ''}</div>` : ''}
+        ${B.showTimes ? `<div><b>Bosqichlar:</b> yuborildi ${dateTime(r.created_at)}${r.priced_at ? ` → narx ${dateTime(r.priced_at)}` : ''}${r.decided_at ? ` → qaror ${dateTime(r.decided_at)}` : ''}${r.purchased_at ? ` → sotib olindi ${dateTime(r.purchased_at)}` : ''}</div>` : ''}
+      </div>
+      <div class="kc-foot"><span title="${esc(r.category)}">${esc(r.category)}</span><button class="kc-dots" type="button" title="Batafsil">•••</button></div>
+    </div>`;
+}
+
+function bind() {
+  const { el } = B;
+  const byId = (id) => B.list.find((r) => r.id === Number(id));
+  el.querySelectorAll('[data-card]').forEach((c) => c.addEventListener('click', (e) => {
+    if (e.target.closest('button:not(.kc-dots)')) return;
+    const id = Number(c.dataset.card);
+    if (c.classList.toggle('open')) B.ui.open.add(id); else B.ui.open.delete(id);
+  }));
+  el.querySelectorAll('[data-more]').forEach((b) => b.addEventListener('click', () => {
+    B.ui.more.add(b.dataset.more); renderBoard(B.el, B.list, B);
+  }));
+  el.querySelectorAll('[data-confirm]').forEach((b) => b.addEventListener('click', () => confirmBuy(byId(b.dataset.confirm))));
+  el.querySelectorAll('[data-move]').forEach((b) => b.addEventListener('click', () => pickTarget(byId(b.dataset.move))));
+
+  // Sichqoncha bilan surish (kompyuter). Telefonda — «Ko‘chirish» tugmasi.
+  let dragged = null;
+  el.querySelectorAll('.kcard[draggable]').forEach((c) => {
+    c.addEventListener('dragstart', (e) => {
+      dragged = byId(c.dataset.card);
+      busy = true;
+      e.dataTransfer.effectAllowed = 'move';
+      e.dataTransfer.setData('text/plain', String(dragged.id));
+      const ok = targetsFor(B.role, dragged);
+      el.querySelectorAll('[data-col]').forEach((col) => col.classList.add(ok.includes(col.dataset.col) ? 'drop-ok' : 'drop-no'));
+      requestAnimationFrame(() => c.classList.add('dragging'));
+    });
+    c.addEventListener('dragend', () => {
+      c.classList.remove('dragging');
+      el.querySelectorAll('[data-col]').forEach((col) => col.classList.remove('drop-ok', 'drop-no', 'drop-over'));
+      if (!document.querySelector('.kmodal[open]')) busy = false;
+      dragged = null;
+    });
+  });
+  el.querySelectorAll('[data-col]').forEach((col) => {
+    col.addEventListener('dragover', (e) => {
+      if (!dragged || !col.classList.contains('drop-ok')) return;
+      e.preventDefault();
+      col.classList.add('drop-over');
+    });
+    col.addEventListener('dragleave', (e) => { if (!col.contains(e.relatedTarget)) col.classList.remove('drop-over'); });
+    col.addEventListener('drop', (e) => {
+      e.preventDefault();
+      if (dragged && col.classList.contains('drop-ok')) startMove(dragged, col.dataset.col);
+    });
+  });
+}
+
+// ---------- Oyna (savollar) ----------
+function modal(title, inner, { submit = 'Yuborish', danger = false } = {}) {
+  busy = true;
+  const dlg = document.createElement('dialog');
+  dlg.className = 'kmodal';
+  dlg.innerHTML = `
+    <form method="dialog">
+      <h3>${title}</h3>
+      ${inner}
+      <div class="kmodal-err" hidden></div>
+      <div class="actions">
+        <button class="btn ${danger ? 'red' : ''}" value="ok" type="submit">${submit}</button>
+        <button class="btn light" value="cancel" type="button" data-cancel>Bekor qilish</button>
+      </div>
+    </form>`;
+  document.body.appendChild(dlg);
+  const close = () => { dlg.close(); dlg.remove(); busy = false; };
+  dlg.querySelector('[data-cancel]').addEventListener('click', close);
+  dlg.addEventListener('cancel', (e) => { e.preventDefault(); close(); });
+  dlg.showModal();
+  dlg.querySelector('input:not([type=radio]), textarea')?.focus();
+  return { dlg, form: dlg.querySelector('form'), close, error: (msg) => {
+    const e = dlg.querySelector('.kmodal-err'); e.textContent = msg; e.hidden = !msg;
+  } };
+}
+
+// Oynadagi «Yuborish»: serverga amal, xato bo'lsa oynada ko'rsatiladi
+function onSubmit(m, run) {
+  m.form.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const btn = m.form.querySelector('[type=submit]');
+    btn.disabled = true;
+    m.error('');
+    try {
+      const msg = await run(new FormData(m.form));
+      if (msg === false) { btn.disabled = false; return; }
+      m.close();
+      toast(msg);
+      await B.reload();
+    } catch (err) { m.error(err.message); btn.disabled = false; }
+  });
+}
+
+const head = (r) => `<div class="kmodal-sub">№${r.id} · <b>${esc(r.model)}</b>${r.price != null ? ` · ${money(r.price)}` : ''}</div>`;
+const doAction = (r, action, body) => call('POST', `/api/requests/${r.id}/${action}`, body);
+const TG_NOTE = '<div class="hint">Javob Telegramga ham boradi (kanaldagi post izohi va botga xabar).</div>';
+
+// «Ko‘chirish» tugmasi: qaysi ustunga
+function pickTarget(r) {
+  const targets = targetsFor(B.role, r);
+  if (targets.length === 1) return startMove(r, targets[0]);
+  const m = modal('Qaysi bosqichga o‘tkazasiz?', `${head(r)}
+    <div class="kmodal-choices">${targets.map((t) => {
+      const col = COLUMNS.find((c) => c.id === t);
+      return `<button class="btn light" type="button" data-to="${t}" style="border-left:4px solid ${col.color}">${col.title}</button>`;
+    }).join('')}</div>`, { submit: '' });
+  m.form.querySelector('[type=submit]').remove();
+  m.form.querySelectorAll('[data-to]').forEach((b) => b.addEventListener('click', () => { m.close(); startMove(r, b.dataset.to); }));
+}
+
+function startMove(r, to) {
+  const moves = movesFor(B.role, colOf(r), to);
+  if (!moves.length) return;
+  if (moves.length > 1) return chooseRejectKind(r); // admin: kim rad etdi?
+  ask(r, moves[0][0]);
+}
+
+// Admin «Bekor bo‘lgan»ga sursa: menejer rad etdimi yoki mijoz otkaz qildimi
+function chooseRejectKind(r) {
+  const m = modal('Kim bekor qildi?', `${head(r)}
+    <div class="kmodal-choices">
+      <button class="btn light" type="button" data-kind="decline">🚫 Menejer rad etdi</button>
+      <button class="btn light" type="button" data-kind="reject">🙅 Mijoz otkaz qildi</button>
+    </div>`);
+  m.form.querySelector('[type=submit]').remove();
+  m.form.querySelectorAll('[data-kind]').forEach((b) => b.addEventListener('click', () => { m.close(); ask(r, b.dataset.kind); }));
+}
+
+// Har bir amal uchun botdagi savollar
+function ask(r, action) {
+  if (action === 'accept') {
+    busy = true;
+    return doAction(r, 'accept').then(() => { toast(`№${r.id} qabul qilindi`); return B.reload(); })
+      .catch((err) => toast(err.message, true)).finally(() => { busy = false; });
+  }
+  if (action === 'price') {
+    const m = modal('💰 Narx berish', `${head(r)}
+      <label>Narx (so‘m) *</label>
+      <input name="price" inputmode="numeric" required placeholder="15 900 000" autocomplete="off">
+      <label>⏱ Mahsulot qancha vaqtda keladi? *</label>
+      <input name="comment" required maxlength="1000" placeholder="Masalan: 3 kun, ertaga. Kafolat va boshqa izohni ham yozish mumkin">
+      <label>Hamkor (ixtiyoriy)</label>
+      <input name="partner" maxlength="200" placeholder="Hamkor nomi">
+      ${TG_NOTE}`);
+    const price = m.form.price;
+    price.addEventListener('input', () => {
+      const digits = price.value.replace(/\D/g, '');
+      price.value = digits ? Number(digits).toLocaleString('ru-RU').replace(/[\s,]/g, ' ') : '';
+    });
+    return onSubmit(m, async (fd) => {
+      await doAction(r, 'price', { price: fd.get('price'), comment: fd.get('comment'), partner: fd.get('partner') });
+      return `№${r.id}: narx sotuvchiga yuborildi`;
+    });
+  }
+  if (action === 'decline') {
+    const m = modal('🚫 Rad etish', `${head(r)}
+      <label>Nima sababdan rad etyapsiz? *</label>
+      <textarea name="reason" required maxlength="300" placeholder="Qisqacha yozing"></textarea>${TG_NOTE}`, { submit: 'Rad etish', danger: true });
+    return onSubmit(m, async (fd) => {
+      await doAction(r, 'decline', { reason: fd.get('reason') });
+      return `№${r.id} rad etildi`;
+    });
+  }
+  if (action === 'reject') {
+    const m = modal('🙅 Mijoz otkaz qildi', `${head(r)}
+      <label>Mijoz nima sababdan otkaz qildi? *</label>
+      <div class="kmodal-reasons">${REFUSE_REASONS.map((x) => `<label><input type="radio" name="pick" value="${esc(x)}"> ${esc(x)}</label>`).join('')}
+        <label><input type="radio" name="pick" value=""> ✍️ Boshqa sabab</label></div>
+      <textarea name="other" maxlength="300" placeholder="Boshqa sabab" hidden></textarea>${TG_NOTE}`, { submit: 'Yopish', danger: true });
+    const other = m.form.other;
+    m.form.querySelectorAll('[name=pick]').forEach((x) => x.addEventListener('change', () => {
+      other.hidden = x.value !== ''; if (!other.hidden) other.focus();
+    }));
+    return onSubmit(m, async (fd) => {
+      const reason = (fd.get('pick') || fd.get('other') || '').trim();
+      if (!fd.has('pick') || !reason) { m.error('Sababni tanlang yoki yozing'); return false; }
+      await doAction(r, 'reject', { reason });
+      return `№${r.id} yopildi`;
+    });
+  }
+  if (action === 'buy') {
+    const m = modal('✅ Sotib olish', `${head(r)}
+      <p>Mijoz mahsulotni oladi. Menejerga «sotib olinsin» xabari boradi.</p>${TG_NOTE}`, { submit: 'Sotib olish' });
+    return onSubmit(m, async () => { await doAction(r, 'buy'); return `№${r.id}: menejerga yuborildi`; });
+  }
+}
+
+function confirmBuy(r) {
+  const m = modal('✅ Tasdiqlash', `${head(r)}
+    <p>Sotuvchining «Sotib olish» so‘rovini tasdiqlaysizmi? Sotuvchiga «sotib olish jarayonida» xabari boradi.</p>
+    <div class="branch-big">Filial: ${esc(r.branch)}</div>${TG_NOTE}`, { submit: 'Tasdiqlash' });
+  onSubmit(m, async () => { await doAction(r, 'confirm'); return `№${r.id} tasdiqlandi`; });
+}

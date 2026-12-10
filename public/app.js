@@ -4,6 +4,7 @@
 
 import { call, esc, money, toast, session, setUnauthorizedHandler, STATUS, ROLE_TEXT } from './lib.js';
 import { renderAdmin, stopAdmin } from './admin.js';
+import { renderBoard, boardBusy } from './board.js';
 import {
   initServiceWorker, permissionState, enableNotifications, syncPush, showSystemNotification,
   currentEndpoint, canInstall, install, onNotifyChange,
@@ -37,6 +38,8 @@ const state = {
   lastJson: '',
   lastNotifId: null, // oxirgi ko'rilgan bildirishnoma (yangilarini bilish uchun)
   drafts: {},       // KM yozayotgan narx/hamkor — yangilanishda o'chib ketmasligi uchun
+  view: localStorage.getItem('km-view') === 'board' ? 'board' : 'list', // Ro'yxat yoki Doska
+  board: { open: new Set(), more: new Set() },
 };
 
 function beep() {
@@ -163,8 +166,23 @@ setUnauthorizedHandler(() => { if (state.user) endSession('Sessiya tugadi. Qayta
 // ---------- Sotuvchi / menejer ko'rinishi ----------
 const cmCategories = (id) => state.categories.filter((c) => c.manager_id === id).map((c) => c.name).join(', ') || 'Kategoriya biriktirilmagan';
 
+// Yuqoridagi almashtirgich: Ro'yxat | Doska
+const viewSwitch = () => `
+  <div class="toolbar view-switch">
+    <div class="seg">
+      <button class="${state.view === 'list' ? 'on' : ''}" data-view="list">📋 Ro‘yxat</button>
+      <button class="${state.view === 'board' ? 'on' : ''}" data-view="board">🗂 Doska</button>
+    </div>
+    ${state.view === 'board' ? '<span class="hint">Kartani boshqa ustunga suring yoki «➜ Ko‘chirish»ni bosing — javob Telegramga ham boradi.</span>' : ''}
+  </div>`;
+
 function renderShell() {
   const u = state.user;
+  if (state.view === 'board') {
+    $app.innerHTML = `${viewSwitch()}<section id="list-panel"></section>`;
+    bindViewSwitch();
+    return renderList();
+  }
   if (u.role === 'seller') {
     $app.innerHTML = `<div class="layout"><aside class="panel" id="form-panel"></aside><section id="list-panel"></section></div>`;
     renderNewRequestForm();
@@ -173,7 +191,17 @@ function renderShell() {
       <details class="panel" style="margin-bottom:16px"><summary><b>Sizning kategoriyalaringiz (${state.categories.filter((c) => c.manager_id === u.id).length} ta)</b></summary><p class="hint" style="font-size:13px">${esc(cmCategories(u.id))}</p></details>
       <section id="list-panel"></section>`;
   }
+  $app.insertAdjacentHTML('afterbegin', viewSwitch());
+  bindViewSwitch();
   renderList();
+}
+
+function bindViewSwitch() {
+  $app.querySelectorAll('[data-view]').forEach((b) => b.addEventListener('click', () => {
+    state.view = b.dataset.view;
+    localStorage.setItem('km-view', state.view);
+    renderShell();
+  }));
 }
 
 function renderNewRequestForm() {
@@ -246,6 +274,9 @@ function renderNewRequestForm() {
 function renderList() {
   const el = document.getElementById('list-panel');
   if (!el) return;
+  if (state.view === 'board') {
+    return renderBoard(el, state.requests, { role: state.user.role, showTimes: false, ui: state.board, reload: () => { state.lastJson = ''; return refresh(); } });
+  }
   const tabs = TABS[state.user.role];
   const tab = tabs.find((t) => t.id === state.tab) || tabs[0];
   const items = state.requests.filter((r) => tab.statuses.includes(r.status));
@@ -387,7 +418,7 @@ async function refresh() {
     }
     document.title = alerts.length ? `(${alerts.length}) KM · BARAKA` : 'KM · BARAKA';
 
-    if (json !== state.lastJson) {
+    if (json !== state.lastJson && !boardBusy()) {
       state.lastJson = json;
       state.requests = list;
       // Foydalanuvchi narx yozayotgan bo'lsa, fokus va kursorni saqlab qolamiz

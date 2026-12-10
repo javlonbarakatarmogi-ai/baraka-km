@@ -38,11 +38,35 @@ export function etaInfo(comment, pricedAt, now = Date.now()) {
   return { date, left: arrive - dayNo(now) };
 }
 
+// Kelish kuni «YYYY-MM-DD» (sotuvchi/menejerga vaqtsiz yuboriladi) yoki null
+export function etaArrival(comment, pricedAt) {
+  const e = etaInfo(comment, pricedAt, 0);
+  if (!e) return null;
+  return new Date((dayNo(0) + e.left) * DAY).toISOString().slice(0, 10);
+}
+
+const fmt = (dd, mm) => `${dd}.${mm}`;
+function textOf(comment, date, left) {
+  if (left == null) return { text: `Keladi: ${comment}`, late: false };
+  if (left > 0) return { text: `Keladi: ${date} · ${left} kun qoldi`, late: false };
+  if (left === 0) return { text: `Bugun keladi (${date})`, late: false };
+  return { text: `Kechikdi: ${-left} kun (${date} edi)`, late: true };
+}
+
 // Kartochkadagi yozuv
 export function etaText(comment, pricedAt, now = Date.now()) {
   const e = etaInfo(comment, pricedAt, now);
-  if (!e) return { text: `Keladi: ${comment}`, late: false };
-  if (e.left > 0) return { text: `Keladi: ${e.date} · ${e.left} kun qoldi`, late: false };
-  if (e.left === 0) return { text: `Bugun keladi (${e.date})`, late: false };
-  return { text: `Kechikdi: ${-e.left} kun (${e.date} edi)`, late: true };
+  return e ? textOf(comment, e.date, e.left) : textOf(comment);
+}
+
+// So'rov yozuvidan: admin — priced_at bilan, sotuvchi/menejer — tayyor eta_arrive bilan
+export function etaFor(r, now = Date.now()) {
+  if (!r.cm_comment) return null;
+  if (r.priced_at) return etaText(r.cm_comment, r.priced_at, now);
+  if (r.eta_arrive) {
+    const [y, m, d] = r.eta_arrive.split('-');
+    const left = Math.round(Date.UTC(+y, m - 1, +d) / DAY) - dayNo(now);
+    return textOf(r.cm_comment, fmt(d, m), left);
+  }
+  return textOf(r.cm_comment);
 }
