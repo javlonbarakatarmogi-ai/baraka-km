@@ -283,8 +283,8 @@ function ask(r, action) {
   }
   if (action === 'buy') {
     const m = modal('✅ Sotib olish', `${head(r)}
-      <p>Mijoz mahsulotni oladi. Menejerga «sotib olinsin» xabari boradi.</p>${TG_NOTE}`, { submit: 'Sotib olish' });
-    return onSubmit(m, async () => { await doAction(r, 'buy'); return `№${r.id}: menejerga yuborildi`; });
+      <p>Mijoz mahsulotni oladi. So‘rov <b>darhol tasdiqlanadi</b> (menejer tasdig‘i kerak emas) va menejerga «buyurtma bering» xabari boradi.</p>${TG_NOTE}`, { submit: 'Sotib olish' });
+    return onSubmit(m, async () => { await doAction(r, 'buy', { autoConfirm: true }); return `№${r.id}: sotib olishda, tasdiqlandi`; });
   }
 }
 

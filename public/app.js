@@ -11,6 +11,7 @@ import {
 } from './notify.js';
 
 const POLL_MS = 12000;
+const STAMP_MS = 3000; // yengil tekshiruv: o'zgarish bo'lsa darhol yangilanadi
 const POLL_HIDDEN_MS = 60000;
 const $app = document.getElementById('app');
 const $who = document.getElementById('who');
@@ -440,6 +441,16 @@ async function refresh() {
     lastPoll = Date.now();
     refresh();
   }, 2000);
+  // Har 3 soniyada: oxirgi o'zgarish raqami. Bot orqali kelgan so'rov saytda 3 soniyada ko'rinadi.
+  let stamp = null;
+  setInterval(async () => {
+    if (document.hidden || !state.user || state.user.role === 'admin') return;
+    try {
+      const { v } = await call('GET', '/api/stamp');
+      if (stamp != null && v !== stamp) { lastPoll = Date.now(); refresh(); }
+      stamp = v;
+    } catch { /* */ }
+  }, STAMP_MS);
   document.addEventListener('visibilitychange', () => { if (!document.hidden) { lastPoll = Date.now(); refresh(); } });
   if (!session.token) return renderLogin();
   try {

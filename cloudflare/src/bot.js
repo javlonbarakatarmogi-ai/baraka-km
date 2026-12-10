@@ -109,7 +109,7 @@ function card(r, user) {
   }
   if (r.photo_file_id) lines.push('📷 Rasm biriktirilgan');
   lines.push(`Holat: <b>${STATUS_TEXT[r.status]}</b>${r.status === 'new' && (r.accepted || r.accepted_at) ? ' · ✋ menejer ko‘rib chiqmoqda' : ''}`);
-  if (r.status === 'buy' && (r.confirmed || r.buy_confirmed_at)) lines.push('✅ Menejer tasdiqladi — <b>sotib olinmoqda</b>');
+  if (r.status === 'buy' && (r.confirmed || r.buy_confirmed_at)) lines.push('✅ Tasdiqlandi — <b>sotib olinmoqda</b>');
   if (r.price) lines.push(`💵 Narx: <b>${fmtMoney(r.price)} so‘m</b>${r.partner ? ` · Hamkor: ${esc(r.partner)}` : ''}`);
   if (r.cm_comment) lines.push(`⏱ Muddat / izoh: ${esc(r.cm_comment)}`);
   if (r.reopen_count) {
@@ -229,6 +229,7 @@ async function statusComment(c, r, action) {
     case 'priced': return [`💵 ${await sel()}, narx keldi:\n\n${card(view(r, SELLER_VIEW), SELLER_VIEW)}\n\n👇 <b>Sotuvchi maslahatchi tanlaydi</b> (${esc(r.seller_name)}). Menejer bu tugmalarni bosa olmaydi.\nTugma ko‘rinmasa — shu izohga yozing: <b>olamiz</b> yoki <b>otkaz</b> va sababi.`, sellerThreadButtons(r)];
     case 'buy': return [`🛒 ${esc(r.seller_name)} sotib olishni so‘radi. ${await mgr()}, tasdiqlang:`, [[buyButton(r)]]];
     case 'confirmed': return [`✅ ${esc(r.manager_name)} tasdiqladi — mahsulot <b>sotib olish jarayonida</b>. ${await sel()}`];
+    case 'buy_auto': return [`🛒 ${esc(r.seller_name)} sotib olishni tanladi — <b>avtomatik tasdiqlandi</b>, mahsulot sotib olish jarayonida.\n${await mgr()}, buyurtma bering. Filial: <b>${esc(r.branch)}</b>`];
     case 'purchased': return [`📦 Sotib olindi. So‘rov yopildi. ${await sel()}`];
     case 'rejected': return [`🙅 Mijoz tomonidan bekor qilindi.\nSabab: ${esc(r.reject_reason || '—')}`];
     case 'declined': return [`🚫 ${esc(r.manager_name)} rad etdi.\nSabab: ${esc(r.reject_reason || '—')}`];

@@ -383,4 +383,21 @@ a = await api('/api/requests', { method: 'POST', token: ts, body: { categoryId: 
 const idK3 = a.data.id;
 a = await api(`/api/requests/${idK3}/reject`, { method: 'POST', token: ta, body: { reason: 'Narx qimmat' } });
 check('admin sotuvchi nomidan «Mijoz otkaz qildi»', a.status === 200 && a.data.status === 'rejected' && a.data.reject_reason === 'Narx qimmat', a);
+console.log('Doska: «Sotib olishda»ga surish — avtomatik tasdiq; tez yangilanish belgisi');
+let st0 = (await api('/api/stamp', { token: ts })).data.v;
+a = await api('/api/requests', { method: 'POST', token: ts, body: { categoryId: 2, model: 'Avto tasdiq test' } });
+const idA = a.data.id;
+let st1 = (await api('/api/stamp', { token: ta })).data.v;
+check('yangi so‘rovdan keyin belgi o‘zgardi', typeof st0 === 'number' && st1 > st0, { st0, st1 });
+await api(`/api/requests/${idA}/price`, { method: 'POST', token: tz, body: { price: '900 000', comment: '2 kun' } });
+drain();
+a = await api(`/api/requests/${idA}/buy`, { method: 'POST', token: ts, body: { autoConfirm: true } });
+check('sotuvchi surdi → Sotib olishda va darhol tasdiqlangan', a.status === 200 && a.data.status === 'buy' && a.data.confirmed === true, a);
+await pauseK(); r = drain();
+check('menejerga Telegramda: buyurtma bering, tasdiqlangan (tasdiqlash tugmasisiz)', to(r, CM2).some((c) => /Tasdiqlandi/.test(c.payload.text || ''))
+  && !buttons(to(r, CM2)).includes(`bc:${idA}`), r);
+a = await api(`/api/requests/${idA}/confirm`, { method: 'POST', token: tz });
+check('qayta tasdiqlab bo‘lmaydi (allaqachon tasdiqlangan)', a.status === 409, a);
+check('belgi yana o‘zgardi', (await api('/api/stamp', { token: ts })).data.v > st1);
+check('belgi kirmasdan berilmaydi', (await api('/api/stamp')).status === 401);
 done();

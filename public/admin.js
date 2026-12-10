@@ -5,6 +5,7 @@ import { call, esc, money, toast, duration, dateTime, STATUS, ROLE_TEXT } from '
 import { renderBoard as drawBoard, boardBusy } from './board.js';
 
 const REFRESH_MS = 15000;
+const STAMP_MS = 3000; // o'zgarishni tekshirish oralig'i
 const SLOW_ANSWER_MIN = 30; // shundan uzoq javob — sariq bilan belgilanadi
 
 const PERIODS = [
@@ -45,12 +46,24 @@ export function renderAdmin(root, categories) {
     <section id="admin-body"><div class="empty">Yuklanmoqda…</div></section>`;
   stopAdmin();
   A.timer = setInterval(() => { if (['dashboard', 'board', 'requests'].includes(A.section) && !boardBusy()) load(true); }, REFRESH_MS);
+  // Har 3 soniyada yengil tekshiruv: bot yoki boshqa xodim nimadir o'zgartirgan bo'lsa — darhol yangilaymiz
+  A.stampTimer = setInterval(async () => {
+    if (document.hidden || boardBusy() || !['dashboard', 'board', 'requests'].includes(A.section)) return;
+    try {
+      const { v } = await call('GET', '/api/stamp');
+      if (A.stamp != null && v !== A.stamp) load(true);
+      A.stamp = v;
+    } catch { /* tarmoq xatosi — keyingi safar */ }
+  }, STAMP_MS);
   show(A.section);
 }
 
 export function stopAdmin() {
   clearInterval(A.timer);
+  clearInterval(A.stampTimer);
   A.timer = null;
+  A.stampTimer = null;
+  A.stamp = null;
 }
 
 function show(section) {

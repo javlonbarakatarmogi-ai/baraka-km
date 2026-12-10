@@ -117,6 +117,7 @@ async function notifyFor(c, requestId, action) {
     priced: [r.seller_id, `Narx keldi: №${r.id}`, `${r.model}: ${priceLine(r.price, r.partner)}${r.cm_comment ? `. ${r.cm_comment}` : ''}`],
     declined: [r.seller_id, `Menejer rad etdi: №${r.id}`, `${r.model} — ${r.manager_name} rad etdi${r.reject_reason ? `. Sabab: ${r.reject_reason}` : ''}`],
     buy: [r.manager_id, `Sotib olish kerak: №${r.id}`, `${r.model} — ${r.branch} uchun buyurtma bering`],
+    buy_auto: [r.manager_id, `Sotib olish kerak: №${r.id}`, `${r.model} — ${r.branch} uchun buyurtma bering (avtomatik tasdiqlandi)`],
     rejected: [r.manager_id, `Rad etildi: №${r.id}`, `${r.model} — ${r.seller_name} rad etdi${r.reject_reason ? `. Sabab: ${r.reject_reason}` : ''}`],
     reopened: [r.manager_id, `Qayta so‘rov: №${r.id}`,
       `${r.model} — sotuvchi narxdan qoniqmadi (${priceLine(r.prev_price, r.prev_partner)})${r.reopen_note ? `. ${r.reopen_note}` : ''}`],
@@ -186,7 +187,7 @@ async function sendPush(c, userId) {
 }
 
 // Holatni o'zgartirish: faqat to'g'ri rol, to'g'ri egasi va to'g'ri bosqichda ruxsat.
-async function transition(c, req, user, { from, to, role, fields = {}, stamp, action }) {
+async function transition(c, req, user, { from, to, role, fields = {}, stamp, stamps = [], action }) {
   // Bosh admin saytdagi Doskada istalgan qadamni menejer yoki sotuvchi nomidan bajara oladi
   if (user.role !== 'admin') {
     if (user.role !== role) throw new HttpError(403, 'Bu amal sizning rolingiz uchun emas');
@@ -195,7 +196,7 @@ async function transition(c, req, user, { from, to, role, fields = {}, stamp, ac
   }
   if (req.status !== from) throw new HttpError(409, `So‘rov holati: «${STATUS_TEXT[req.status]}». Bu amalni bajarib bo‘lmaydi`);
 
-  const sets = ['status = ?', `updated_at = ${NOW}`, `${stamp} = ${NOW}`];
+  const sets = ['status = ?', `updated_at = ${NOW}`, ...[stamp, ...stamps].map((f) => `${f} = ${NOW}`)];
   const vals = [to];
   for (const [k, v] of Object.entries(fields)) { sets.push(`${k} = ?`); vals.push(v); }
   // updated_at bo'yicha ham tekshiramiz: bir vaqtda ikki amal bir-birini bosib ketmasin
@@ -427,6 +428,11 @@ async function api(c, method, path, body, user, query) {
                     FROM categories c JOIN users u ON u.id = c.manager_id ORDER BY c.name COLLATE NOCASE`);
   }
 
+  // Tez tekshiruv: oxirgi o'zgarish raqami (sayt har 3 soniyada so'raydi, o'zgargan bo'lsagina ro'yxatni yangilaydi)
+  if (method === 'GET' && path === '/api/stamp') {
+    return { v: (await one(db, 'SELECT MAX(id) AS v FROM events'))?.v || 0 };
+  }
+
   // --- Admin ---
   if (path.startsWith('/api/admin/')) {
     if (user.role !== 'admin') throw new HttpError(403, 'Bu bo‘lim faqat admin uchun');
@@ -511,6 +517,10 @@ export async function requestAction(c, user, id, action, body = {}) {
       });
     }
     case 'buy':
+      // Saytdagi Doskada «Sotib olishda» ustuniga surilsa — menejer tasdig'isiz, darhol tasdiqlangan bo'ladi
+      if (body.autoConfirm) {
+        return transition(c, req, user, { from: 'priced', to: 'buy', role: 'seller', action: 'buy_auto', stamp: 'decided_at', stamps: ['buy_confirmed_at'] });
+      }
       return transition(c, req, user, { from: 'priced', to: 'buy', role: 'seller', action: 'buy', stamp: 'decided_at' });
     case 'reject': // narx kelgach rad etish yoki narx kutilayotganda «Mijoz otkaz qildi»
       return transition(c, req, user, {
