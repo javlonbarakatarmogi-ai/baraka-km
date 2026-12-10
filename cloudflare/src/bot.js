@@ -137,8 +137,9 @@ function cardButtons(r, user) {
     if (OPEN.includes(r.status)) rows.push([btn('💬 Sotuvchiga yozish', `w:${r.id}`)]);
   }
   if (user.role === 'seller' && r.seller_id === user.id) {
-    // Izohlar ulangan bo'lsa narx kelganda tugmalar kanal post izohida (botda emas; bosa oladigan — faqat sotuvchi)
-    if (r.status === 'priced' && hasThread(r)) return [];
+    // Izohlar ulangan bo'lsa narx kelganda tugmalar kanal post izohida. Bot o'zi xabar yubormaydi, lekin sotuvchi
+    // botda «📩 Javob keldi» ni ochsa — o'sha 3 tugma shu yerda ham (zaxira yo'l: Telegram izohdagi tugmani ko'rsatmasa)
+    if (r.status === 'priced' && hasThread(r)) return sellerThreadButtons(r);
     if (r.status === 'priced') {
       rows.push([btn('✅ Sotib olish', `b:${r.id}`), btn('🙅 Mijoz otkaz qildi', `r:${r.id}`)]);
     }
@@ -225,7 +226,7 @@ async function statusComment(c, r, action) {
   const sel = () => mention(c.db, r.seller_id, r.seller_name);
   switch (action) {
     case 'accepted': return [`✋ ${esc(r.manager_name)} qabul qildi. Muhokama — shu izohlarda.\n💰 Narxni shu yerga raqam bilan yozing, masalan: <code>1 250 000</code>`];
-    case 'priced': return [`💵 ${await sel()}, narx keldi:\n\n${card(view(r, SELLER_VIEW), SELLER_VIEW)}\n\n👇 <b>Sotuvchi maslahatchi tanlaydi</b> (${esc(r.seller_name)}). Menejer bu tugmalarni bosa olmaydi.`, sellerThreadButtons(r)];
+    case 'priced': return [`💵 ${await sel()}, narx keldi:\n\n${card(view(r, SELLER_VIEW), SELLER_VIEW)}\n\n👇 <b>Sotuvchi maslahatchi tanlaydi</b> (${esc(r.seller_name)}). Menejer bu tugmalarni bosa olmaydi.\n<i>Tugmalar ko‘rinmasa: botda «📩 Javob keldi».</i>`, sellerThreadButtons(r)];
     case 'buy': return [`🛒 ${esc(r.seller_name)} sotib olishni so‘radi. ${await mgr()}, tasdiqlang:`, [[buyButton(r, false)]]];
     case 'confirmed': return [`✅ ${esc(r.manager_name)} tasdiqladi — mahsulot <b>sotib olish jarayonida</b>. ${await sel()}`];
     case 'purchased': return [`📦 Sotib olindi. So‘rov yopildi. ${await sel()}`];

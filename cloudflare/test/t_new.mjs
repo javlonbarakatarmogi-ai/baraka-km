@@ -103,6 +103,9 @@ check('menejerga botda hech narsa yo‘q', !to(r, CM).length, r);
 check('post holati 💵', calls(r, 'editMessageCaption').some((c) => /^💵/.test(c.payload.caption)), r);
 const priceMid = priceMsg.result.message_id;
 
+r = await msg(SELLER, '📩 Javob keldi');
+check('botda «📩 Javob keldi» ochilsa — 3 tugma (zaxira yo‘l)', to(r, SELLER).some((c) => buttons([c]).join() === 'b:1,r:1,wm:1' && /5 400 000/.test(c.payload.text || '')), r);
+check('izohda zaxira yo‘l eslatmasi', /Javob keldi/.test(priceMsg.payload.text), priceMsg);
 console.log('Menejerga yozish (izohda)');
 r = await cb(DISC, 'wm:1', priceMid, { group: true, userId: CM });
 check('menejer bu tugmani bosa olmaydi', alerts(r).some((a) => /tegishli emas/.test(a)), r);
