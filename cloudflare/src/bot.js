@@ -226,7 +226,7 @@ async function statusComment(c, r, action) {
   const sel = () => mention(c.db, r.seller_id, r.seller_name);
   switch (action) {
     case 'accepted': return [`✋ ${esc(r.manager_name)} qabul qildi. Muhokama — shu izohlarda.\n💰 Narxni shu yerga raqam bilan yozing, masalan: <code>1 250 000</code>`];
-    case 'priced': return [`💵 ${await sel()}, narx keldi:\n\n${card(view(r, SELLER_VIEW), SELLER_VIEW)}\n\n👇 <b>Sotuvchi maslahatchi tanlaydi</b> (${esc(r.seller_name)}). Menejer bu tugmalarni bosa olmaydi.\n<i>Tugmalar ko‘rinmasa: botda «📩 Javob keldi».</i>`, sellerThreadButtons(r)];
+    case 'priced': return [`💵 ${await sel()}, narx keldi:\n\n${card(view(r, SELLER_VIEW), SELLER_VIEW)}\n\n👇 <b>Sotuvchi maslahatchi tanlaydi</b> (${esc(r.seller_name)}). Menejer bu tugmalarni bosa olmaydi.`, sellerThreadButtons(r)];
     case 'buy': return [`🛒 ${esc(r.seller_name)} sotib olishni so‘radi. ${await mgr()}, tasdiqlang:`, [[buyButton(r, false)]]];
     case 'confirmed': return [`✅ ${esc(r.manager_name)} tasdiqladi — mahsulot <b>sotib olish jarayonida</b>. ${await sel()}`];
     case 'purchased': return [`📦 Sotib olindi. So‘rov yopildi. ${await sel()}`];
@@ -429,7 +429,8 @@ export async function handleTelegram(c) {
   const m = update.message || update.callback_query?.message;
   await diag(c, 'tg_last_update', { id: update.update_id, chat: m?.chat?.id ?? null, chat_type: m?.chat?.type ?? null,
     kind: update.message ? 'message' : update.callback_query ? 'callback' : Object.keys(update).join(','),
-    text: (update.message?.text || update.callback_query?.data || '').slice(0, 40) });
+    text: (update.message?.text || update.callback_query?.data || '').slice(0, 40),
+    from: (update.message || update.callback_query)?.from?.id ?? null });
   try {
     if (update.channel_post) await autoBindChannel(c, update.channel_post.chat);
     else if (update.my_chat_member) {
