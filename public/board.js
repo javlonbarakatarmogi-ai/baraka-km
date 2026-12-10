@@ -9,8 +9,9 @@ import { etaFor } from './eta.js';
 export const COLUMNS = [
   { id: 'new', title: 'Yangi murojaat', hint: 'qabul qilinmagan', color: 'var(--gold)', test: (r) => r.status === 'new' && !accepted(r) },
   { id: 'accepted', title: 'Qabul qilindi', hint: 'narx tayyorlanmoqda', color: '#93b4f7', test: (r) => r.status === 'new' && accepted(r) },
-  { id: 'priced', title: 'Narx berildi', hint: 'sotuvchi javobi kutilmoqda', color: '#1d4ed8', test: (r) => r.status === 'priced' },
-  { id: 'buy', title: 'Sotib olishda', hint: 'tasdiq va xarid', color: '#e5673b', test: (r) => r.status === 'buy' },
+  // Sotuvchi «Sotib olish»ni bosgan, lekin menejer hali «Sotib olishda»ga o'tkazmagan karta — shu ustunda qoladi
+  { id: 'priced', title: 'Narx berildi', hint: 'sotuvchi javobi kutilmoqda', color: '#1d4ed8', test: (r) => r.status === 'priced' || (r.status === 'buy' && !confirmed(r)) },
+  { id: 'buy', title: 'Sotib olishda', hint: 'menejer tasdiqlagan, xarid', color: '#e5673b', test: (r) => r.status === 'buy' && confirmed(r) },
   { id: 'rejected', title: 'Bekor bo‘lgan', hint: 'rad etilgan', color: 'var(--red)', test: (r) => r.status === 'rejected' },
 ];
 const COLUMN_LIMIT = 30; // har ustunda birinchi 30 ta, qolgani «Yana» tugmasida
@@ -23,18 +24,28 @@ const colOf = (r) => COLUMNS.find((c) => c.test(r))?.id;
 
 // Qaysi ustundan qaysi ustunga kim sura oladi (botdagi tugmalar bilan bir xil qoidalar).
 // Har biri: [amal, kim bajaradi]
+// «Narx berildi» → «Sotib olishda»: sotuvchi «Sotib olish»ni bosgan bo'lsa — menejer tasdig'i (confirm),
+// bosmagan bo'lsa — menejerga ogohlantirish (buy_wait). Sotuvchi o'zi sursa — «Sotib olish» (buy).
 const MOVES = {
   'new>accepted': [['accept', 'cm']],
   'new>priced': [['price', 'cm']],
   'accepted>priced': [['price', 'cm']],
   'new>rejected': [['decline', 'cm'], ['reject', 'seller']],
   'accepted>rejected': [['decline', 'cm'], ['reject', 'seller']],
-  'priced>buy': [['buy', 'seller']],
+  'priced>buy': [['confirm', 'cm'], ['buy', 'seller']],
   'priced>rejected': [['reject', 'seller']],
 };
-// Admin hammasini (menejer yoki sotuvchi nomidan) bajara oladi
-const movesFor = (role, from, to) => (MOVES[`${from}>${to}`] || []).filter(([, who]) => role === 'admin' || role === who);
-const targetsFor = (role, r) => COLUMNS.map((c) => c.id).filter((to) => movesFor(role, colOf(r), to).length);
+const sellerChose = (r) => r.status === 'buy'; // sotuvchi «Sotib olish»ni bosgan (tasdiq kutilmoqda)
+function movesFor(role, r, to) {
+  let list = (MOVES[`${colOf(r)}>${to}`] || []).filter(([, who]) => role === 'admin' || role === who);
+  if (colOf(r) === 'priced') {
+    // sotuvchi tanlagach: unga boshqa qadam yo'q; tanlamagan bo'lsa: menejer surganda — ogohlantirish
+    list = sellerChose(r) ? list.filter(([a]) => a === 'confirm') : list.map(([a, w]) => [a === 'confirm' ? 'buy_wait' : a, w]);
+    if (role === 'admin' && !sellerChose(r) && to === 'buy') list = [['buy_wait', 'cm']];
+  }
+  return list;
+}
+const targetsFor = (role, r) => COLUMNS.map((c) => c.id).filter((to) => movesFor(role, r, to).length);
 
 let B = null; // joriy doska holati
 let busy = false; // surish yoki oyna ochiq — avtomatik yangilanish doskani qayta chizmasin
@@ -77,7 +88,8 @@ function card(r, col) {
   const open = B.ui.open.has(r.id);
   const extra = [r.color, r.memory].filter(Boolean).join(', ');
   const targets = targetsFor(B.role, r);
-  const canConfirm = col === 'buy' && !confirmed(r) && ['cm', 'admin'].includes(B.role);
+  const canConfirm = sellerChose(r) && !confirmed(r) && ['cm', 'admin'].includes(B.role);
+  const canBuy = r.status === 'priced' && B.role === 'seller';
   const eta = col === 'buy' ? etaFor(r) : null;
   const who = B.role === 'seller' ? `Menejer: ${esc(r.manager_name)}` : `${esc(r.seller_name)} · ${esc(r.branch)}`;
   return `
@@ -89,8 +101,10 @@ function card(r, col) {
       ${r.price != null ? `<div class="kc-price">${money(r.price)}${r.cm_comment && col !== 'buy' ? ` <span>· ${esc(r.cm_comment)}</span>` : ''}</div>` : ''}
       ${eta ? `<div class="kc-eta${eta.late ? ' late' : ''}" title="Menejer yozgan: ${esc(r.cm_comment)}">⏱ ${esc(eta.text)}</div>` : ''}
       ${r.status === 'rejected' && r.reject_reason ? `<div class="kc-reason">Sabab: ${esc(r.reject_reason)}</div>` : ''}
-      ${canConfirm || targets.length ? `<div class="kc-acts">
-        ${canConfirm ? `<button class="btn small green" type="button" data-confirm="${r.id}">✅ Tasdiqlash</button>` : ''}
+      ${sellerChose(r) && !confirmed(r) ? `<div class="kc-chose">🛒 Sotuvchi «Sotib olish»ni bosdi${B.role === 'seller' ? ' — menejer tasdig‘i kutilmoqda' : ' — «Sotib olishda»ga o‘tkazing'}</div>` : ''}
+      ${canConfirm || canBuy || targets.length ? `<div class="kc-acts">
+        ${canConfirm ? `<button class="btn small green" type="button" data-confirm="${r.id}">✅ Sotib olishga o‘tkazish</button>` : ''}
+        ${canBuy ? `<button class="btn small green" type="button" data-buy="${r.id}">✅ Sotib olish</button>` : ''}
         ${targets.length ? `<button class="btn small light" type="button" data-move="${r.id}" title="Yoki kartani sichqoncha bilan boshqa ustunga suring">➜ Ko‘chirish</button>` : ''}
       </div>` : ''}
       <div class="kc-more">
@@ -118,6 +132,7 @@ function bind() {
     B.ui.more.add(b.dataset.more); renderBoard(B.el, B.list, B);
   }));
   el.querySelectorAll('[data-confirm]').forEach((b) => b.addEventListener('click', () => confirmBuy(byId(b.dataset.confirm))));
+  el.querySelectorAll('[data-buy]').forEach((b) => b.addEventListener('click', () => ask(byId(b.dataset.buy), 'buy')));
   el.querySelectorAll('[data-move]').forEach((b) => b.addEventListener('click', () => pickTarget(byId(b.dataset.move))));
 
   // Sichqoncha bilan surish (kompyuter). Telefonda — «Ko‘chirish» tugmasi.
@@ -214,7 +229,7 @@ function pickTarget(r) {
 }
 
 function startMove(r, to) {
-  const moves = movesFor(B.role, colOf(r), to);
+  const moves = movesFor(B.role, r, to);
   if (!moves.length) return;
   if (moves.length > 1) return chooseRejectKind(r); // admin: kim rad etdi?
   ask(r, moves[0][0]);
@@ -233,6 +248,8 @@ function chooseRejectKind(r) {
 
 // Har bir amal uchun botdagi savollar
 function ask(r, action) {
+  if (action === 'confirm') return confirmBuy(r);
+  if (action === 'buy_wait') return sellerNotChosen(r);
   if (action === 'accept') {
     busy = true;
     return doAction(r, 'accept').then(() => { toast(`№${r.id} qabul qilindi`); return B.reload(); })
@@ -283,14 +300,30 @@ function ask(r, action) {
   }
   if (action === 'buy') {
     const m = modal('✅ Sotib olish', `${head(r)}
-      <p>Mijoz mahsulotni oladi. So‘rov <b>darhol tasdiqlanadi</b> (menejer tasdig‘i kerak emas) va menejerga «buyurtma bering» xabari boradi.</p>${TG_NOTE}`, { submit: 'Sotib olish' });
-    return onSubmit(m, async () => { await doAction(r, 'buy', { autoConfirm: true }); return `№${r.id}: sotib olishda, tasdiqlandi`; });
+      <p>Mijoz mahsulotni oladi. Menejerga xabar boradi — u tasdiqlab, kartani «Sotib olishda»ga o‘tkazadi.</p>${TG_NOTE}`, { submit: 'Sotib olish' });
+    return onSubmit(m, async () => { await doAction(r, 'buy'); return `№${r.id}: menejerga yuborildi`; });
   }
 }
 
+// Menejer «Sotib olishda»ga sursa, lekin sotuvchi hali «Sotib olish»ni bosmagan — ogohlantirish
+function sellerNotChosen(r) {
+  const isAdmin = B.role === 'admin';
+  const m = modal('⚠️ Sotuvchi «Sotib olish» tugmasini bosmadi', `${head(r)}
+    <p>Narx va kelish muddati sotuvchiga yuborilgan, lekin <b>${esc(r.seller_name || 'sotuvchi')}</b> hali «✅ Sotib olish» tugmasini bosmadi.
+    Sotuvchi tasdiqlagandan keyin kartani «Sotib olishda»ga o‘tkazishingiz mumkin.</p>
+    ${isAdmin ? '<div class="hint">Admin: mijoz olishini aniq bilsangiz, sotuvchi nomidan «Sotib olish»ni bosib, darhol tasdiqlashingiz mumkin.</div>' : ''}`,
+  { submit: isAdmin ? 'Sotuvchi nomidan sotib olish va tasdiqlash' : 'Tushunarli' });
+  if (!isAdmin) {
+    m.form.querySelector('[data-cancel]').remove();
+    m.form.addEventListener('submit', (e) => { e.preventDefault(); m.close(); });
+    return;
+  }
+  onSubmit(m, async () => { await doAction(r, 'buy', { autoConfirm: true }); return `№${r.id}: sotib olishda, tasdiqlandi`; });
+}
+
 function confirmBuy(r) {
-  const m = modal('✅ Tasdiqlash', `${head(r)}
-    <p>Sotuvchining «Sotib olish» so‘rovini tasdiqlaysizmi? Sotuvchiga «sotib olish jarayonida» xabari boradi.</p>
+  const m = modal('✅ Sotib olishga o‘tkazish', `${head(r)}
+    <p>Sotuvchi «Sotib olish»ni bosgan. Tasdiqlaysizmi? Karta «Sotib olishda»ga o‘tadi, sotuvchiga «sotib olish jarayonida» xabari boradi.</p>
     <div class="branch-big">Filial: ${esc(r.branch)}</div>${TG_NOTE}`, { submit: 'Tasdiqlash' });
   onSubmit(m, async () => { await doAction(r, 'confirm'); return `№${r.id} tasdiqlandi`; });
 }

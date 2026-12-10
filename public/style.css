@@ -337,6 +337,7 @@ button.btn.gold { background: linear-gradient(180deg, #f2c83a, var(--gold)); col
 .kc-price { font-size: 13px; font-weight: 700; color: var(--navy-900); margin-top: 3px; }
 .kc-price span { font-weight: 400; color: var(--muted); }
 .kc-reason { font-size: 12.5px; color: var(--red); margin-top: 3px; }
+.kc-chose { font-size: 12.5px; font-weight: 700; color: #b45309; background: #fff7e6; border-radius: 6px; margin: 6px 14px 0 !important; padding: 4px 8px !important; } /* sotuvchi «Sotib olish»ni bosgan */
 .kc-more { display: none; font-size: 12.5px; color: var(--text); padding: 8px 14px 0; line-height: 1.5; }
 .kcard.open .kc-more { display: block; }
 .kc-foot { display: flex; align-items: stretch; justify-content: space-between; border-top: 1px solid var(--line-soft); margin-top: 10px; }
