@@ -133,7 +133,7 @@ function cardButtons(r, user) {
   const rows = [];
   if (user.role === 'cm' && r.manager_id === user.id) {
     if (r.status === 'new') rows.push(newButtons(r, r.accepted));
-    if (r.status === 'buy') rows.push([buyButton(r, r.confirmed || r.buy_confirmed_at)]);
+    if (r.status === 'buy' && !(r.confirmed || r.buy_confirmed_at)) rows.push([buyButton(r)]);
     if (OPEN.includes(r.status)) rows.push([btn('💬 Sotuvchiga yozish', `w:${r.id}`)]);
   }
   if (user.role === 'seller' && r.seller_id === user.id) {
@@ -154,7 +154,8 @@ function newButtons(r, accepted) {
   const price = hasThread(r) ? { text: '💰 Narx berish', url: groupLink(r, r.tg_thread_id) } : btn('💰 Narx berish', `p:${r.id}`);
   return [accepted ? price : btn('✋ Qabul qildim', `a:${r.id}`), btn('🚫 Rad etish', `dc:${r.id}`)];
 }
-const buyButton = (r, confirmed) => (confirmed ? btn('📦 Sotib olindi', `d:${r.id}`) : btn('✅ Tasdiqlash', `bc:${r.id}`));
+// Menejer tasdiqlagach tugma yo'q («📦 Sotib olindi» olib tashlangan)
+const buyButton = (r) => btn('✅ Tasdiqlash', `bc:${r.id}`);
 // Sotuvchiga narx kelganda 3 tugma («Qoniqmadim» olib tashlangan)
 const sellerThreadButtons = (r) => [
   [btn('✅ Sotib olish', `b:${r.id}`), btn('🙅 Mijoz otkaz qildi', `r:${r.id}`)],
@@ -162,7 +163,7 @@ const sellerThreadButtons = (r) => [
 ];
 function groupButtons(r) {
   if (r.status === 'new') return [newButtons(r, !!r.accepted_at)];
-  if (r.status === 'buy') return [[buyButton(r, !!r.buy_confirmed_at)]];
+  if (r.status === 'buy' && !r.buy_confirmed_at) return [[buyButton(r)]];
   return [];
 }
 
@@ -226,7 +227,7 @@ async function statusComment(c, r, action) {
   switch (action) {
     case 'accepted': return [`✋ ${esc(r.manager_name)} qabul qildi. Muhokama — shu izohlarda.\n💰 Narxni shu yerga raqam bilan yozing, masalan: <code>1 250 000</code>`];
     case 'priced': return [`💵 ${await sel()}, narx keldi:\n\n${card(view(r, SELLER_VIEW), SELLER_VIEW)}\n\n<i>Sotib olish / otkaz tugmalari sotuvchiga botda yuborildi.</i>`];
-    case 'buy': return [`🛒 ${esc(r.seller_name)} sotib olishni so‘radi. ${await mgr()}, tasdiqlang:`, [[buyButton(r, false)]]];
+    case 'buy': return [`🛒 ${esc(r.seller_name)} sotib olishni so‘radi. ${await mgr()}, tasdiqlang:`, [[buyButton(r)]]];
     case 'confirmed': return [`✅ ${esc(r.manager_name)} tasdiqladi — mahsulot <b>sotib olish jarayonida</b>. ${await sel()}`];
     case 'purchased': return [`📦 Sotib olindi. So‘rov yopildi. ${await sel()}`];
     case 'rejected': return [`🙅 Mijoz tomonidan bekor qilindi.\nSabab: ${esc(r.reject_reason || '—')}`];

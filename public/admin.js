@@ -397,11 +397,10 @@ function waiting(m) {
 
 // ---------- Doska: har menejer uchun buyurtmalar ustunlarda (holat bo'yicha) ----------
 const COLUMNS = [
-  { id: 'new', title: 'Yangi', hint: 'qabul qilinmagan', color: 'var(--gold)', test: (r) => r.status === 'new' && !r.accepted_at },
+  { id: 'new', title: 'Yangi murojaat', hint: 'qabul qilinmagan', color: 'var(--gold)', test: (r) => r.status === 'new' && !r.accepted_at },
   { id: 'accepted', title: 'Qabul qilindi', hint: 'narx tayyorlanmoqda', color: '#93b4f7', test: (r) => r.status === 'new' && !!r.accepted_at },
   { id: 'priced', title: 'Narx berildi', hint: 'sotuvchi javobi kutilmoqda', color: '#1d4ed8', test: (r) => r.status === 'priced' },
   { id: 'buy', title: 'Sotib olishda', hint: 'tasdiq va xarid', color: '#e5673b', test: (r) => r.status === 'buy' },
-  { id: 'done', title: 'Sotib olindi', hint: 'yakunlangan', color: 'var(--green)', test: (r) => r.status === 'done' },
   { id: 'rejected', title: 'Bekor bo‘lgan', hint: 'rad etilgan', color: 'var(--red)', test: (r) => r.status === 'rejected' },
 ];
 const COLUMN_LIMIT = 30; // yakunlangan ustunlarda birinchi 30 ta, qolgani «Yana» tugmasida

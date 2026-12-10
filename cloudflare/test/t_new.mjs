@@ -141,7 +141,7 @@ check('sotuvchi tasdiqlay olmaydi', alerts(r).length === 1, r);
 r = await cb(DISC, 'bc:1', 9, { group: true, userId: CM });
 check('izohda: sotib olish jarayonida', to(r, DISC).some((c) => /sotib olish jarayonida/.test(c.payload.text || '')), r);
 check('sotuvchiga eslatma: sotib olinmoqda', to(r, SELLER).some((c) => /Sotib olinmoqda/.test(c.payload.text || '')), r);
-check('postda endi «Sotib olindi»', calls(r, 'editMessageCaption').some((c) => buttons([c]).includes('d:1') && /sotib olinmoqda/.test(c.payload.caption)), r);
+check('postda «Sotib olindi» tugmasi yo‘q (tugmasiz)', calls(r, 'editMessageCaption').some((c) => !buttons([c]).length && /sotib olinmoqda/.test(c.payload.caption)), r);
 check('kanal postidagi tugma o‘chib ketmadi', !calls(r, 'editMessageReplyMarkup').some((c) => c.payload.chat_id == CHANNEL), r);
 r = await cb(CHANNEL, 'd:1', postId, { channel: true, userId: CM });
 check('kanaldan «Sotib olindi» → izohda', to(r, DISC).some((c) => /Sotib olindi/.test(c.payload.text || '')), r);
@@ -248,14 +248,14 @@ check('botda orqaga → 3 tugma', buttons(r).join() === `b:${T.id},r:${T.id},wm:
 r = await cb(SELLER, `rr:${T.id}:0`, 78);
 check('izohda: mijoz tomonidan bekor qilindi (Narx qimmat)', to(r, DISC).some((c) => /Mijoz tomonidan bekor qilindi/.test(c.payload.text || '') && /Narx qimmat/.test(c.payload.text) && c.payload.reply_to_message_id === T.rt), r);
 
-console.log('Kanal postidan: Tasdiqlash → Sotib olindi (to‘liq tsikl)');
+console.log('Kanal postidan: Tasdiqlash (eski postdagi «Sotib olindi» tugmasi ham ishlaydi)');
 T = await pricedInThread('Samsung 75 QN90');
 r = await cb(SELLER, `b:${T.id}`, 77); // botdagi 4 tugmadan
 check('botdan «Sotib olish» → izohda menejerdan tasdiq so‘raldi', to(r, DISC).some((c) => /sotib olishni so‘radi/.test(c.payload.text || '') && c.payload.reply_to_message_id === T.rt), r);
 const postT = calls(r, 'editMessageText').find((c) => c.payload.chat_id == CHANNEL);
 check('postda Tasdiqlash', buttons([postT]).includes(`bc:${T.id}`), r);
 r = await cb(CHANNEL, `bc:${T.id}`, postT.payload.message_id, { channel: true, userId: CM });
-check('kanaldan tasdiq → postda «Sotib olindi» qoldi', calls(r, 'editMessageText').some((c) => buttons([c]).includes(`d:${T.id}`)) && !calls(r, 'editMessageReplyMarkup').some((c) => c.payload.chat_id == CHANNEL), r);
+check('kanaldan tasdiq → post tugmasiz («Sotib olindi» yo‘q)', calls(r, 'editMessageText').some((c) => c.payload.chat_id == CHANNEL && !buttons([c]).length && /sotib olinmoqda/.test(c.payload.text)) && !calls(r, 'editMessageReplyMarkup').some((c) => c.payload.chat_id == CHANNEL), r);
 check('izohda: sotib olish jarayonida', to(r, DISC).some((c) => /sotib olish jarayonida/.test(c.payload.text || '') && c.payload.reply_to_message_id === T.rt), r);
 r = await cb(CHANNEL, `d:${T.id}`, postT.payload.message_id, { channel: true, userId: CM });
 check('sotib olindi → post ✅ tugmasiz, izohda xabar', calls(r, 'editMessageText').some((c) => /^✅/.test(c.payload.text) && !buttons([c]).length) && to(r, DISC).some((c) => /Sotib olindi/.test(c.payload.text || '')), r);
