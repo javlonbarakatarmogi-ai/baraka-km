@@ -140,8 +140,7 @@ function cardButtons(r, user) {
     // Izohlar ulangan bo'lsa narx kelganda 4 tugma faqat sotuvchining botida (izohda menejer ham ko'radi)
     if (r.status === 'priced' && hasThread(r)) return sellerThreadButtons(r);
     if (r.status === 'priced') {
-      rows.push([btn('✅ Sotib olish', `b:${r.id}`), btn('🔁 Qoniqmadim', `u:${r.id}`)]);
-      rows.push([btn('🙅 Mijoz otkaz qildi', `r:${r.id}`)]);
+      rows.push([btn('✅ Sotib olish', `b:${r.id}`), btn('🙅 Mijoz otkaz qildi', `r:${r.id}`)]);
     }
     if (r.status === 'new') rows.push([btn('🙅 Mijoz otkaz qildi', `r:${r.id}`)]);
     if (OPEN.includes(r.status)) rows.push([btn('💬 Menejerga yozish', `w:${r.id}`)]);
@@ -156,10 +155,10 @@ function newButtons(r, accepted) {
   return [accepted ? price : btn('✋ Qabul qildim', `a:${r.id}`), btn('🚫 Rad etish', `dc:${r.id}`)];
 }
 const buyButton = (r, confirmed) => (confirmed ? btn('📦 Sotib olindi', `d:${r.id}`) : btn('✅ Tasdiqlash', `bc:${r.id}`));
-// Sotuvchiga narx kelgan izoh ostidagi 4 tugma
+// Sotuvchiga narx kelganda 3 tugma («Qoniqmadim» olib tashlangan)
 const sellerThreadButtons = (r) => [
-  [btn('✅ Sotib olish', `b:${r.id}`), btn('🔁 Qoniqmadim', `u:${r.id}`)],
-  [btn('🙅 Mijoz otkaz qildi', `r:${r.id}`), btn('✍️ Menejerga yozish', `wm:${r.id}`)],
+  [btn('✅ Sotib olish', `b:${r.id}`), btn('🙅 Mijoz otkaz qildi', `r:${r.id}`)],
+  [btn('✍️ Menejerga yozish', `wm:${r.id}`)],
 ];
 function groupButtons(r) {
   if (r.status === 'new') return [newButtons(r, !!r.accepted_at)];
@@ -360,14 +359,14 @@ export async function telegramGroupSync(c, r, action) {
 }
 
 // Izohlar ulangan bo'lsa: botda muhokama yo'q — faqat qisqa eslatma va izohga havola
-// Narx kelganda sotuvchiga botda to'liq kartochka + 4 tugma (Sotib olish, Qoniqmadim, Mijoz otkaz qildi, Menejerga yozish)
+// Narx kelganda sotuvchiga botda to'liq kartochka + 3 tugma (Sotib olish, Mijoz otkaz qildi, Menejerga yozish)
 export async function telegramPing(c, userId, title, body, link, requestId, action) {
   if (!c.env.TG_BOT_TOKEN) return;
   const r = requestId && await getRequest(c.db, requestId);
   const isSeller = r && userId === r.seller_id;
   const join = isSeller ? await joinButton(c, r, userId) : null;
   const priced = isSeller && action === 'priced' && r.status === 'priced';
-  const rows = [...(priced ? sellerThreadButtons(r) : []), join && [join], link && [{ text: '💬 Izohni ochish', url: link }]].filter(Boolean);
+  const rows = [...(priced ? sellerThreadButtons(r) : []), join && [join]].filter(Boolean); // «Izohni ochish» olib tashlangan
   const kb = rows.length ? inline(rows) : {};
   for (const row of await all(c.db, 'SELECT l.chat_id, u.* FROM tg_links l JOIN users u ON u.id = l.user_id WHERE l.user_id = ? AND u.active = 1', userId)) {
     const user = { ...row, id: userId };
