@@ -226,7 +226,7 @@ async function statusComment(c, r, action) {
   const sel = () => mention(c.db, r.seller_id, r.seller_name);
   switch (action) {
     case 'accepted': return [`✋ ${esc(r.manager_name)} qabul qildi. Muhokama — shu izohlarda.\n💰 Narxni shu yerga raqam bilan yozing, masalan: <code>1 250 000</code>`];
-    case 'priced': return [`💵 ${await sel()}, narx keldi:\n\n${card(view(r, SELLER_VIEW), SELLER_VIEW)}\n\n👇 <b>Sotuvchi maslahatchi tanlaydi</b> (${esc(r.seller_name)}). Menejer bu tugmalarni bosa olmaydi.`, sellerThreadButtons(r)];
+    case 'priced': return [`💵 ${await sel()}, narx keldi:\n\n${card(view(r, SELLER_VIEW), SELLER_VIEW)}\n\n👇 <b>Sotuvchi maslahatchi tanlaydi</b> (${esc(r.seller_name)}). Menejer bu tugmalarni bosa olmaydi.\nYoki shu izohga yozing: <b>olamiz</b> — sotib olish, <b>otkaz</b> va sababi — mijoz otkaz qildi.`, sellerThreadButtons(r)];
     case 'buy': return [`🛒 ${esc(r.seller_name)} sotib olishni so‘radi. ${await mgr()}, tasdiqlang:`, [[buyButton(r, false)]]];
     case 'confirmed': return [`✅ ${esc(r.manager_name)} tasdiqladi — mahsulot <b>sotib olish jarayonida</b>. ${await sel()}`];
     case 'purchased': return [`📦 Sotib olindi. So‘rov yopildi. ${await sel()}`];
@@ -479,6 +479,7 @@ async function onGroupMessage(c, msg) {
   const st = await getState(db, msg.from.id);
   if (!st.state?.startsWith('g_') || String(st.data.g) !== did) {
     if (await threadPrice(c, user, msg, did)) return;
+    if (await sellerWord(c, user, msg, did)) return;
     return notOwnerHint(c, msg, did);
   }
   const root = msg.message_thread_id || msg.reply_to_message?.message_thread_id;
@@ -502,6 +503,27 @@ async function threadPrice(c, user, msg, did) {
   const sent = await send(c, did, `Narx: <b>${fmtMoney(price)} so‘m</b>.\n⏱ Mahsulot qancha vaqtda keladi? (masalan: <i>3 kun</i>, <i>ertaga</i>). Kafolat va boshqa izohni ham yozishingiz mumkin.`,
     { reply_to_message_id: msg.message_id });
   await setState(c.db, msg.from.id, 'g_eta', { id: req.id, g: did, root: req.tg_thread_id, prompt: sent?.result?.message_id ?? null, price });
+  return true;
+}
+// Sotuvchi narx kelgan postning izohiga «olamiz» / «otkaz <sabab>» deb yozsa — tugma bosilgandek ishlaydi
+// (ba'zi Telegram ilovalarida izohdagi tugmalar ko'rinmasligi mumkin). Boshqa yozishmalar tegilmaydi.
+async function sellerWord(c, user, msg, did) {
+  const root = msg.message_thread_id || msg.reply_to_message?.message_thread_id || msg.reply_to_message?.message_id;
+  const t = (msg.text || '').trim();
+  if (!root || user.role !== 'seller' || !t) return false;
+  const buy = /^(✅\s*)?(olamiz|olaman|sotib\s*olamiz|sotib\s*olish|sotib\s*olaman)[.!\s]*$/i.test(t);
+  const m = t.match(/^(🙅\s*)?(mijoz\s+)?(otkaz|отказ)(\s+qildi)?[\s:,.\-—]*(.*)$/is);
+  if (!buy && !m) return false;
+  const x = await one(c.db, 'SELECT id FROM requests WHERE tg_discussion_id = ? AND tg_thread_id = ?', did, root);
+  const req = x && await getRequest(c.db, x.id);
+  if (!req || req.seller_id !== user.id || req.status !== 'priced') return false;
+  try {
+    if (buy) await requestAction(c, user, req.id, 'buy');
+    else await requestAction(c, user, req.id, 'reject', { reason: (m[5] || '').trim().slice(0, 300) || 'Mijoz otkaz qildi' });
+  } catch (err) {
+    if (err instanceof HttpError) { await send(c, did, `❌ ${esc(err.message)}`, { reply_to_message_id: msg.message_id }); return true; }
+    throw err;
+  }
   return true;
 }
 // Bot savoliga boshqa odam javob yozsa: savol kimga ekanini eslatish (javob qabul qilinmaydi)

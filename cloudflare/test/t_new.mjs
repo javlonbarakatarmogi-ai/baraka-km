@@ -257,6 +257,23 @@ await cb(DISC, `r:${T.id}`, T.mid, { group: true, userId: SELLER });
 r = await cb(DISC, `rr:${T.id}:0`, T.mid, { group: true, userId: SELLER });
 check('izohda: mijoz tomonidan bekor qilindi (Narx qimmat)', to(r, DISC).some((c) => /Mijoz tomonidan bekor qilindi/.test(c.payload.text || '') && /Narx qimmat/.test(c.payload.text) && c.payload.reply_to_message_id === T.rt), r);
 
+console.log('Izohga so‘z bilan javob (tugma ko‘rinmasa)');
+T = await pricedInThread('Haier 9 kg');
+r = await groupMsg(DISC, CM, 'olamiz', T.rt);
+check('menejer «olamiz» yozsa — hech narsa bo‘lmaydi', !to(r, DISC).some((c) => /sotib olishni so‘radi/.test(c.payload.text || '')), r);
+r = await groupMsg(DISC, SELLER, 'Mijoz o‘ylab ko‘ryapti', T.rt);
+check('sotuvchining oddiy yozishmasi tegilmaydi', !to(r, DISC).length, r);
+r = await groupMsg(DISC, SELLER, 'Olamiz', T.rt);
+check('sotuvchi «Olamiz» → menejerdan tasdiq so‘raldi', to(r, DISC).some((c) => /sotib olishni so‘radi/.test(c.payload.text || '') && buttons([c]).includes(`bc:${T.id}`)), r);
+r = await groupMsg(DISC, SELLER, 'olamiz', T.rt);
+check('takror yozilsa — e’tiborsiz', !to(r, DISC).some((c) => /sotib olishni so‘radi/.test(c.payload.text || '')), r);
+T = await pricedInThread('Haier 7 kg');
+r = await groupMsg(DISC, SELLER, 'otkaz narxi qimmat ekan', T.rt, { reply_to_message: { message_id: T.mid } });
+check('sotuvchi «otkaz <sabab>» → bekor qilindi + sabab', to(r, DISC).some((c) => /Mijoz tomonidan bekor qilindi/.test(c.payload.text || '') && /narxi qimmat ekan/.test(c.payload.text)), r);
+T = await pricedInThread('Haier 6 kg');
+r = await groupMsg(DISC, SELLER, 'Mijoz otkaz qildi', T.rt);
+check('«Mijoz otkaz qildi» (sababsiz) → bekor qilindi', to(r, DISC).some((c) => /Mijoz tomonidan bekor qilindi/.test(c.payload.text || '')), r);
+
 console.log('Kanal postidan: Tasdiqlash → Sotib olindi (to‘liq tsikl)');
 T = await pricedInThread('Samsung 75 QN90');
 r = await cb(DISC, `b:${T.id}`, T.mid, { group: true, userId: SELLER }); // izohdagi tugmadan
