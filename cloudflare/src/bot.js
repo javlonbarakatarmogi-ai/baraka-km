@@ -137,8 +137,8 @@ function cardButtons(r, user) {
     if (OPEN.includes(r.status)) rows.push([btn('💬 Sotuvchiga yozish', `w:${r.id}`)]);
   }
   if (user.role === 'seller' && r.seller_id === user.id) {
-    // Izohlar ulangan bo'lsa narx kelganda 4 tugma kanal post izohida (botda emas)
-    if (r.status === 'priced' && hasThread(r)) return [];
+    // Narx kelganda 4 tugma faqat sotuvchining botida (izohda hamma ko'radi — menejer ham)
+    if (r.status === 'priced' && hasThread(r)) return sellerThreadButtons(r);
     if (r.status === 'priced') {
       rows.push([btn('✅ Sotib olish', `b:${r.id}`), btn('🔁 Qoniqmadim', `u:${r.id}`)]);
       rows.push([btn('🙅 Mijoz otkaz qildi', `r:${r.id}`)]);
@@ -226,7 +226,7 @@ async function statusComment(c, r, action) {
   const sel = () => mention(c.db, r.seller_id, r.seller_name);
   switch (action) {
     case 'accepted': return [`✋ ${esc(r.manager_name)} qabul qildi. Muhokama — shu izohlarda.\n💰 Narxni shu yerga raqam bilan yozing, masalan: <code>1 250 000</code>`];
-    case 'priced': return [`💵 ${await sel()}, narx keldi:\n\n${card(view(r, SELLER_VIEW), SELLER_VIEW)}\n\n👇 <b>Sotuvchi maslahatchi tanlaydi</b> (${esc(r.seller_name)}). Menejer bu tugmalarni bosa olmaydi.`, sellerThreadButtons(r)];
+    case 'priced': return [`💵 ${await sel()}, narx keldi:\n\n${card(view(r, SELLER_VIEW), SELLER_VIEW)}\n\n<i>Sotib olish / otkaz — sotuvchi o‘z botida tanlaydi.</i>`];
     case 'buy': return [`🛒 ${esc(r.seller_name)} sotib olishni so‘radi. ${await mgr()}, tasdiqlang:`, [[buyButton(r, false)]]];
     case 'confirmed': return [`✅ ${esc(r.manager_name)} tasdiqladi — mahsulot <b>sotib olish jarayonida</b>. ${await sel()}`];
     case 'purchased': return [`📦 Sotib olindi. So‘rov yopildi. ${await sel()}`];
@@ -359,17 +359,23 @@ export async function telegramGroupSync(c, r, action) {
   return { posted: true, thread: hasThread(r), link };
 }
 
-// Izohlar ulangan bo'lsa: botga hech narsa yuborilmaydi — hamma muhokama va tugmalar kanal post izohlarida.
-// Yagona istisno: sotuvchi kanalga a'zo bo'lmasa (izohlarni ko'ra olmaydi) — kanalga qo'shilish havolasi.
-export async function telegramPing(c, userId, title, body, link, requestId) {
+// Izohlar ulangan bo'lsa: botga xabar yuborilmaydi — muhokama kanal post izohlarida.
+// Istisnolar (faqat sotuvchiga): 1) narx kelganda — kartochka + 4 tugma (Telegram izohdagi tugmani faqat bir odamga
+// ko'rsata olmaydi, shuning uchun sotuvchi tanlovi uning botida); 2) kanalga a'zo bo'lmasa — qo'shilish havolasi.
+export async function telegramPing(c, userId, title, body, link, requestId, action) {
   if (!c.env.TG_BOT_TOKEN) return;
   const r = requestId && await getRequest(c.db, requestId);
   if (!r || userId !== r.seller_id) return;
   const join = await joinButton(c, r, userId);
-  if (!join) return;
-  for (const row of await all(c.db, 'SELECT l.chat_id FROM tg_links l JOIN users u ON u.id = l.user_id WHERE l.user_id = ? AND u.active = 1', userId)) {
-    c.ctx.waitUntil(send(c, row.chat_id, `🔔 <b>${esc(title)}</b>
-Yozishmalar va tugmalar kanaldagi post izohlarida. Ko‘rish uchun kanalga qo‘shiling.`, inline([[join]])));
+  const priced = action === 'priced' && r.status === 'priced';
+  if (!priced && !join) return;
+  for (const row of await all(c.db, 'SELECT l.chat_id, u.* FROM tg_links l JOIN users u ON u.id = l.user_id WHERE l.user_id = ? AND u.active = 1', userId)) {
+    const user = { ...row, id: userId };
+    const html = priced
+      ? `🔔 <b>${esc(title)}</b>\n\n${card(view(r, user), user)}\n\n👇 <b>Tanlang:</b>`
+      : `🔔 <b>${esc(title)}</b>\nYozishmalar kanaldagi post izohlarida. Ko‘rish uchun kanalga qo‘shiling.`;
+    const rows = [...(priced ? sellerThreadButtons(r) : []), join && [join]].filter(Boolean);
+    c.ctx.waitUntil(send(c, row.chat_id, html, inline(rows)));
   }
 }
 
@@ -1260,10 +1266,10 @@ async function onCallback(c, q) {
         const r = await getRequest(db, arg);
         if (!r || r.seller_id !== user.id) throw new HttpError(403, 'Bu so‘rov sizga tegishli emas');
         if (!OPEN.includes(r.status)) throw new HttpError(409, 'So‘rov yopilgan');
-        if (!hasThread(r)) { // izohlar ulanmagan — eski usul: bot orqali
+        if (!inGroup || !hasThread(r)) { // botdan bosildi: xabar botda yoziladi, izohlar ulangan bo'lsa — post izohiga tushadi
           await setState(db, privateId, 'chat_to', { id: r.id });
           await answer();
-          return send(c, privateId, `💬 №${r.id} · <b>${esc(r.model)}</b>\nMenejerga xabaringizni yozing (matn, rasm yoki ovozli xabar).`, inline([[btn('↩️ Bekor qilish', 'x')]]));
+          return send(c, privateId, `💬 №${r.id} · <b>${esc(r.model)}</b>\nMenejerga xabaringizni yozing (matn, rasm yoki ovozli xabar)${hasThread(r) ? ' — u kanaldagi post izohiga tushadi' : ''}.`, inline([[btn('↩️ Bekor qilish', 'x')]]));
         }
         return sellerNote(c, q, r, user, privateId, inGroup, answer);
       }
