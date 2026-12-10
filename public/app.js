@@ -37,7 +37,7 @@ const state = {
   tab: null,
   lastJson: '',
   lastNotifId: null, // oxirgi ko'rilgan bildirishnoma (yangilarini bilish uchun)
-  drafts: {},       // KM yozayotgan narx/hamkor — yangilanishda o'chib ketmasligi uchun
+  drafts: {},       // KM yozayotgan narx/izoh — yangilanishda o'chib ketmasligi uchun
   view: localStorage.getItem('km-view') === 'board' ? 'board' : 'list', // Ro'yxat yoki Doska
   board: { open: new Set(), more: new Set() },
 };
@@ -332,10 +332,7 @@ function renderCard(r) {
     const d = state.drafts[r.id] || {};
     actions = `
       <div class="reply" data-id="${r.id}">
-        <div class="row">
-          <div><label>Narx (so‘m) *</label><input name="price" inputmode="numeric" placeholder="15 900 000" value="${esc(d.price)}"></div>
-          <div><label>Hamkor (ixtiyoriy)</label><input name="partner" maxlength="200" placeholder="Hamkor nomi" value="${esc(d.partner)}"></div>
-        </div>
+        <label>Narx (so‘m) *</label><input name="price" inputmode="numeric" placeholder="15 900 000" value="${esc(d.price)}">
         <label>Izoh</label>
         <textarea name="comment" maxlength="1000" placeholder="Yetkazish muddati, kafolat va h.k.">${esc(d.comment)}</textarea>
         <div class="actions"><button class="btn" data-act="price" data-id="${r.id}">Javob yuborish</button></div>
@@ -370,7 +367,6 @@ async function act(action, id, btn) {
     const box = btn.closest('.reply');
     body = {
       price: box.querySelector('[name=price]').value,
-      partner: box.querySelector('[name=partner]').value,
       comment: box.querySelector('[name=comment]').value,
     };
   }

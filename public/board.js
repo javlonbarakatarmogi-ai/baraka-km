@@ -244,8 +244,6 @@ function ask(r, action) {
       <input name="price" inputmode="numeric" required placeholder="15 900 000" autocomplete="off">
       <label>⏱ Mahsulot qancha vaqtda keladi? *</label>
       <input name="comment" required maxlength="1000" placeholder="Masalan: 3 kun, ertaga. Kafolat va boshqa izohni ham yozish mumkin">
-      <label>Hamkor (ixtiyoriy)</label>
-      <input name="partner" maxlength="200" placeholder="Hamkor nomi">
       ${TG_NOTE}`);
     const price = m.form.price;
     price.addEventListener('input', () => {
@@ -253,7 +251,7 @@ function ask(r, action) {
       price.value = digits ? Number(digits).toLocaleString('ru-RU').replace(/[\s,]/g, ' ') : '';
     });
     return onSubmit(m, async (fd) => {
-      await doAction(r, 'price', { price: fd.get('price'), comment: fd.get('comment'), partner: fd.get('partner') });
+      await doAction(r, 'price', { price: fd.get('price'), comment: fd.get('comment') });
       return `№${r.id}: narx sotuvchiga yuborildi`;
     });
   }
