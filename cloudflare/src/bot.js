@@ -226,7 +226,7 @@ async function statusComment(c, r, action) {
   const sel = () => mention(c.db, r.seller_id, r.seller_name);
   switch (action) {
     case 'accepted': return [`✋ ${esc(r.manager_name)} qabul qildi. Muhokama — shu izohlarda.\n💰 Narxni shu yerga raqam bilan yozing, masalan: <code>1 250 000</code>`];
-    case 'priced': return [`💵 ${await sel()}, narx keldi:\n\n${card(view(r, SELLER_VIEW), SELLER_VIEW)}\n\n<i>Sotib olish / otkaz tugmalari sotuvchiga botda yuborildi.</i>`];
+    case 'priced': return [`💵 ${await sel()}, narx keldi:\n\n${card(view(r, SELLER_VIEW), SELLER_VIEW)}\n\n👇 <b>Sotuvchi maslahatchi tanlaydi</b> (${esc(r.seller_name)}). Menejer bu tugmalarni bosa olmaydi.`, sellerThreadButtons(r)];
     case 'buy': return [`🛒 ${esc(r.seller_name)} sotib olishni so‘radi. ${await mgr()}, tasdiqlang:`, [[buyButton(r)]]];
     case 'confirmed': return [`✅ ${esc(r.manager_name)} tasdiqladi — mahsulot <b>sotib olish jarayonida</b>. ${await sel()}`];
     case 'purchased': return [`📦 Sotib olindi. So‘rov yopildi. ${await sel()}`];
@@ -366,13 +366,15 @@ export async function telegramPing(c, userId, title, body, link, requestId, acti
   const r = requestId && await getRequest(c.db, requestId);
   const isSeller = r && userId === r.seller_id;
   const join = isSeller ? await joinButton(c, r, userId) : null;
-  const priced = isSeller && action === 'priced' && r.status === 'priced';
-  const rows = [...(priced ? sellerThreadButtons(r) : []), join && [join]].filter(Boolean); // «Izohni ochish» olib tashlangan
+  // Narx kelganda kartochka va tugmalar kanal post izohiga tushadi — botga yuborilmaydi (faqat kanalga qo'shilish havolasi kerak bo'lsa)
+  const priced = isSeller && action === 'priced';
+  if (priced && !join) return;
+  const rows = [join && [join]].filter(Boolean);
   const kb = rows.length ? inline(rows) : {};
   for (const row of await all(c.db, 'SELECT l.chat_id, u.* FROM tg_links l JOIN users u ON u.id = l.user_id WHERE l.user_id = ? AND u.active = 1', userId)) {
     const user = { ...row, id: userId };
     const html = priced
-      ? `🔔 <b>${esc(title)}</b>\n\n${card(view(r, user), user)}\n\n<i>Kerakli tugmani bosing. Yozishmalar kanaldagi post izohlarida.</i>`
+      ? `🔔 <b>${esc(title)}</b>\nNarx va tugmalar kanaldagi post izohida. Ko‘rish uchun kanalga qo‘shiling.`
       : `🔔 <b>${esc(title)}</b>\n${esc(body)}\n\n<i>Yozishmalar kanaldagi post izohlarida.</i>`;
     c.ctx.waitUntil(send(c, row.chat_id, html, kb));
   }
