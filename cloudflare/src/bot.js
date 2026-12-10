@@ -137,11 +137,11 @@ function cardButtons(r, user) {
     if (OPEN.includes(r.status)) rows.push([btn('💬 Sotuvchiga yozish', `w:${r.id}`)]);
   }
   if (user.role === 'seller' && r.seller_id === user.id) {
-    // Izohlar ulangan bo'lsa narx kelganda tugmalar kanal post izohida. Bot o'zi xabar yubormaydi, lekin sotuvchi
-    // botda «📩 Javob keldi» ni ochsa — o'sha 3 tugma shu yerda ham (zaxira yo'l: Telegram izohdagi tugmani ko'rsatmasa)
+    // Izohlar ulangan bo'lsa narx kelganda 4 tugma faqat sotuvchining botida (izohda menejer ham ko'radi)
     if (r.status === 'priced' && hasThread(r)) return sellerThreadButtons(r);
     if (r.status === 'priced') {
-      rows.push([btn('✅ Sotib olish', `b:${r.id}`), btn('🙅 Mijoz otkaz qildi', `r:${r.id}`)]);
+      rows.push([btn('✅ Sotib olish', `b:${r.id}`), btn('🔁 Qoniqmadim', `u:${r.id}`)]);
+      rows.push([btn('🙅 Mijoz otkaz qildi', `r:${r.id}`)]);
     }
     if (r.status === 'new') rows.push([btn('🙅 Mijoz otkaz qildi', `r:${r.id}`)]);
     if (OPEN.includes(r.status)) rows.push([btn('💬 Menejerga yozish', `w:${r.id}`)]);
@@ -150,16 +150,14 @@ function cardButtons(r, user) {
 }
 
 // Guruhdagi kartochka tugmalari (bosgan odam tekshiriladi: faqat mas'ul menejer)
-// Izohlar ulangan bo'lsa «Narx berish» to'g'ridan-to'g'ri shu postning izohini ochadi: menejer narxni o'sha yerga yozadi
 function newButtons(r, accepted) {
-  const price = hasThread(r) ? { text: '💰 Narx berish', url: groupLink(r, r.tg_thread_id) } : btn('💰 Narx berish', `p:${r.id}`);
-  return [accepted ? price : btn('✋ Qabul qildim', `a:${r.id}`), btn('🚫 Rad etish', `dc:${r.id}`)];
+  return [accepted ? btn('💰 Narx berish', `p:${r.id}`) : btn('✋ Qabul qildim', `a:${r.id}`), btn('🚫 Rad etish', `dc:${r.id}`)];
 }
 const buyButton = (r, confirmed) => (confirmed ? btn('📦 Sotib olindi', `d:${r.id}`) : btn('✅ Tasdiqlash', `bc:${r.id}`));
-// Sotuvchiga narx kelganda 3 tugma («Qoniqmadim» olib tashlangan)
+// Sotuvchiga narx kelgan izoh ostidagi 4 tugma
 const sellerThreadButtons = (r) => [
-  [btn('✅ Sotib olish', `b:${r.id}`), btn('🙅 Mijoz otkaz qildi', `r:${r.id}`)],
-  [btn('✍️ Menejerga yozish', `wm:${r.id}`)],
+  [btn('✅ Sotib olish', `b:${r.id}`), btn('🔁 Qoniqmadim', `u:${r.id}`)],
+  [btn('🙅 Mijoz otkaz qildi', `r:${r.id}`), btn('✍️ Menejerga yozish', `wm:${r.id}`)],
 ];
 function groupButtons(r) {
   if (r.status === 'new') return [newButtons(r, !!r.accepted_at)];
@@ -225,8 +223,8 @@ async function statusComment(c, r, action) {
   const mgr = () => mention(c.db, r.manager_id, r.manager_name);
   const sel = () => mention(c.db, r.seller_id, r.seller_name);
   switch (action) {
-    case 'accepted': return [`✋ ${esc(r.manager_name)} qabul qildi. Muhokama — shu izohlarda.\n💰 Narxni shu yerga raqam bilan yozing, masalan: <code>1 250 000</code>`];
-    case 'priced': return [`💵 ${await sel()}, narx keldi:\n\n${card(view(r, SELLER_VIEW), SELLER_VIEW)}\n\n👇 <b>Sotuvchi maslahatchi tanlaydi</b> (${esc(r.seller_name)}). Menejer bu tugmalarni bosa olmaydi.\nYoki shu izohga yozing: <b>olamiz</b> — sotib olish, <b>otkaz</b> va sababi — mijoz otkaz qildi.`, sellerThreadButtons(r)];
+    case 'accepted': return [`✋ ${esc(r.manager_name)} qabul qildi. Muhokama — shu izohlarda.`];
+    case 'priced': return [`💵 ${await sel()}, narx keldi:\n\n${card(view(r, SELLER_VIEW), SELLER_VIEW)}\n\n<i>Sotib olish / otkaz tugmalari sotuvchiga botda yuborildi.</i>`];
     case 'buy': return [`🛒 ${esc(r.seller_name)} sotib olishni so‘radi. ${await mgr()}, tasdiqlang:`, [[buyButton(r, false)]]];
     case 'confirmed': return [`✅ ${esc(r.manager_name)} tasdiqladi — mahsulot <b>sotib olish jarayonida</b>. ${await sel()}`];
     case 'purchased': return [`📦 Sotib olindi. So‘rov yopildi. ${await sel()}`];
@@ -250,49 +248,30 @@ const hasThread = (r) => !!(r?.tg_discussion_id && r?.tg_thread_id);
 async function goToThread(c, q, r, link, cmd, chatId, messageId) {
   const fromChannel = String(chatId) === String(r.tg_channel_id);
   await tg(c, 'answerCallbackQuery', { callback_query_id: q.id,
-    text: fromChannel && link ? (cmd === 'p' ? 'Yana bir marta «💰 Narx berish» ni bosing — izoh ochiladi' : 'Savol izohga yozildi. «✍️ Sababni izohga yozish ↗» tugmasini bosing') : 'Savol post izohiga yozildi 👇' });
+    text: fromChannel && link ? `Savol izohga yozildi. «✍️ ${cmd === 'p' ? 'Narxni' : 'Sababni'} izohga yozish ↗» tugmasini bosing` : 'Savol post izohiga yozildi 👇' });
   if (!link || !fromChannel) return;
-  const go = { text: cmd === 'p' ? '💰 Narx berish' : '✍️ Sababni izohga yozish ↗', url: link };
+  const go = { text: cmd === 'p' ? '✍️ Narxni izohga yozish ↗' : '✍️ Sababni izohga yozish ↗', url: link };
   const other = cmd === 'p' ? btn('🚫 Rad etish', `dc:${r.id}`) : (r.accepted_at ? btn('💰 Narx berish', `p:${r.id}`) : btn('✋ Qabul qildim', `a:${r.id}`));
   const rows = cmd === 'p' ? [[go, other]] : [[other, go]];
   return tg(c, 'editMessageReplyMarkup', { chat_id: chatId, message_id: messageId, reply_markup: { inline_keyboard: rows } });
 }
 
-// Sotuvchi kanalga yoki izohlar guruhiga a'zo bo'lmasa — izohdagi tugmalarni ko'rmaydi / belgilanganda xabar olmaydi:
-// qo'shilish havolasi (avval kanal, keyin izohlar guruhi). A'zolik holati tekshiruv uchun settings'ga yoziladi.
-const MEMBER = ['creator', 'administrator', 'member', 'restricted'];
-async function inviteLink(c, chatId) {
-  const key = `km_invite:${chatId}`;
-  let link = await setting(c.db, key);
-  if (!link) {
-    const x = await tg(c, 'exportChatInviteLink', { chat_id: chatId });
-    if (!x?.ok || !x.result) return null;
-    link = x.result;
-    await run(c.db, 'INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value', key, link);
-  }
-  return link;
-}
+// Sotuvchi kanalga a'zo bo'lmasa — izohlarni ko'ra olmaydi: kanalga qo'shilish havolasi
 async function joinButton(c, r, userId) {
   if (!r?.tg_channel_id) return null;
   const l = await one(c.db, 'SELECT chat_id FROM tg_links WHERE user_id = ? AND chat_id > 0 LIMIT 1', userId);
   if (!l) return null;
-  const status = async (chatId) => {
-    const m = await tg(c, 'getChatMember', { chat_id: chatId, user_id: Number(l.chat_id) });
-    return m?.ok ? m.result.status : `xato: ${m?.description || '—'}`;
-  };
-  const ch = await status(r.tg_channel_id);
-  const gr = r.tg_discussion_id ? await status(r.tg_discussion_id) : null;
-  await run(c.db, 'INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value',
-    `tg_member:${userId}`, JSON.stringify({ at: new Date().toISOString(), request: r.id, channel: ch, group: gr }));
-  if (!MEMBER.includes(ch)) {
-    const link = await inviteLink(c, r.tg_channel_id);
-    return link && { text: '➕ Kanalga qo‘shilish (izohlarni ko‘rish uchun)', url: link };
+  const m = await tg(c, 'getChatMember', { chat_id: r.tg_channel_id, user_id: Number(l.chat_id) });
+  if (m?.ok && ['creator', 'administrator', 'member', 'restricted'].includes(m.result.status)) return null;
+  const key = `km_invite:${r.tg_channel_id}`;
+  let link = await setting(c.db, key);
+  if (!link) {
+    const x = await tg(c, 'exportChatInviteLink', { chat_id: r.tg_channel_id });
+    if (!x?.ok || !x.result) return null;
+    link = x.result;
+    await run(c.db, 'INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value', key, link);
   }
-  if (gr && !MEMBER.includes(gr)) {
-    const link = await inviteLink(c, r.tg_discussion_id);
-    return link && { text: '➕ Izohlar guruhiga qo‘shilish (tugmalar va xabarlar uchun)', url: link };
-  }
-  return null;
+  return { text: '➕ Kanalga qo‘shilish (izohlarni ko‘rish uchun)', url: link };
 }
 // Kanal postiga (izohga) havola: t.me/c/<kanal>/<post>?comment=<izoh>
 // (?comment= havolasi Telegram Desktop'da «Сообщение не найдено» beradi — shuning uchun oddiy havolalar)
@@ -303,8 +282,7 @@ function postLink(r) {
 // Muhokama guruhidagi xabarga havola (menejer guruh a'zosi): bosilganda guruh shu xabarda ochiladi
 function groupLink(r, messageId) {
   if (!r?.tg_discussion_id || !messageId) return null;
-  const thread = r.tg_thread_id ? `?thread=${r.tg_thread_id}` : ''; // shu postning izohlar zanjiri ochiladi
-  return `https://t.me/c/${String(r.tg_discussion_id).replace(/^-100/, '')}/${messageId}${thread}`;
+  return `https://t.me/c/${String(r.tg_discussion_id).replace(/^-100/, '')}/${messageId}`;
 }
 const STATUS_ICON = { new: '🆕', priced: '💵', buy: '🛒', done: '✅', rejected: '🙅' };
 
@@ -378,16 +356,22 @@ export async function telegramGroupSync(c, r, action) {
   return { posted: true, thread: hasThread(r), link };
 }
 
-// Botga xabar yuborilmaydi — hamma muhokama va sotuvchi tugmalari kanal post izohlarida.
-// Yagona istisno: sotuvchi kanalga a'zo bo'lmasa (izohlarni ko'ra olmaydi) — kanalga qo'shilish havolasi.
-export async function telegramPing(c, userId, title, body, link, requestId) {
+// Izohlar ulangan bo'lsa: botda muhokama yo'q — faqat qisqa eslatma va izohga havola
+// Narx kelganda sotuvchiga botda to'liq kartochka + 4 tugma (Sotib olish, Qoniqmadim, Mijoz otkaz qildi, Menejerga yozish)
+export async function telegramPing(c, userId, title, body, link, requestId, action) {
   if (!c.env.TG_BOT_TOKEN) return;
   const r = requestId && await getRequest(c.db, requestId);
-  if (!r || userId !== r.seller_id) return;
-  const join = await joinButton(c, r, userId);
-  if (!join) return;
-  for (const row of await all(c.db, 'SELECT l.chat_id FROM tg_links l JOIN users u ON u.id = l.user_id WHERE l.user_id = ? AND u.active = 1', userId)) {
-    c.ctx.waitUntil(send(c, row.chat_id, `🔔 <b>${esc(title)}</b>\nYozishmalar va tugmalar kanaldagi post izohlarida. Ko‘rish va xabar olish uchun qo‘shiling.`, inline([[join]])));
+  const isSeller = r && userId === r.seller_id;
+  const join = isSeller ? await joinButton(c, r, userId) : null;
+  const priced = isSeller && action === 'priced' && r.status === 'priced';
+  const rows = [...(priced ? sellerThreadButtons(r) : []), join && [join], link && [{ text: '💬 Izohni ochish', url: link }]].filter(Boolean);
+  const kb = rows.length ? inline(rows) : {};
+  for (const row of await all(c.db, 'SELECT l.chat_id, u.* FROM tg_links l JOIN users u ON u.id = l.user_id WHERE l.user_id = ? AND u.active = 1', userId)) {
+    const user = { ...row, id: userId };
+    const html = priced
+      ? `🔔 <b>${esc(title)}</b>\n\n${card(view(r, user), user)}\n\n<i>Kerakli tugmani bosing. Yozishmalar kanaldagi post izohlarida.</i>`
+      : `🔔 <b>${esc(title)}</b>\n${esc(body)}\n\n<i>Yozishmalar kanaldagi post izohlarida.</i>`;
+    c.ctx.waitUntil(send(c, row.chat_id, html, kb));
   }
 }
 
@@ -429,8 +413,7 @@ export async function handleTelegram(c) {
   const m = update.message || update.callback_query?.message;
   await diag(c, 'tg_last_update', { id: update.update_id, chat: m?.chat?.id ?? null, chat_type: m?.chat?.type ?? null,
     kind: update.message ? 'message' : update.callback_query ? 'callback' : Object.keys(update).join(','),
-    text: (update.message?.text || update.callback_query?.data || '').slice(0, 40),
-    from: (update.message || update.callback_query)?.from?.id ?? null });
+    text: (update.message?.text || update.callback_query?.data || '').slice(0, 40) });
   try {
     if (update.channel_post) await autoBindChannel(c, update.channel_post.chat);
     else if (update.my_chat_member) {
@@ -463,12 +446,6 @@ async function onGroupMessage(c, msg) {
     await run(db, 'UPDATE km_channels SET discussion_id = ? WHERE chat_id = ?', did, chId);
     await run(db, 'UPDATE requests SET tg_thread_id = ?, tg_discussion_id = ? WHERE tg_group_msg_id = ? AND tg_channel_id = ?',
       msg.message_id, did, origin.message_id, chId);
-    // Post zanjir bog'lanishidan oldin qabul qilingan bo'lsa — «Narx berish» endi izohga havola bo'ladi
-    const x = await one(db, 'SELECT id FROM requests WHERE tg_group_msg_id = ? AND tg_channel_id = ?', origin.message_id, chId);
-    const req = x && await getRequest(db, x.id);
-    if (req?.status === 'new' && req.accepted_at) {
-      await tg(c, 'editMessageReplyMarkup', { chat_id: chId, message_id: origin.message_id, reply_markup: { inline_keyboard: groupButtons(req) } });
-    }
     return;
   }
   if (!(await isKmDiscussion(db, did))) return;
@@ -477,54 +454,13 @@ async function onGroupMessage(c, msg) {
   if (!user) return;
   // Izohlarda bot so'ragan javob (narx, muddat, sabab, menejerga xabar). Oddiy yozishmalar izohlarda qoladi — botga ko'chirilmaydi.
   const st = await getState(db, msg.from.id);
-  if (!st.state?.startsWith('g_') || String(st.data.g) !== did) {
-    if (await threadPrice(c, user, msg, did)) return;
-    if (await sellerWord(c, user, msg, did)) return;
-    return notOwnerHint(c, msg, did);
-  }
+  if (!st.state?.startsWith('g_') || String(st.data.g) !== did) return notOwnerHint(c, msg, did);
   const root = msg.message_thread_id || msg.reply_to_message?.message_thread_id;
   const replyTo = msg.reply_to_message?.message_id;
   // Guruhning o'zida (izoh zanjirisiz) yozilgan javob ham qabul qilinadi; boshqa postning zanjiridagi xabar — yo'q
   const inThisThread = [root, replyTo].some((x) => x && [st.data.root, st.data.prompt].map(Number).includes(Number(x)));
-  if ((root || replyTo) && !inThisThread) { await threadPrice(c, user, msg, did); return; } // eski savol holati yangisi bilan almashadi
+  if ((root || replyTo) && !inThisThread) return;
   return threadInput(c, user, st, msg);
-}
-// Menejer «Narx berish» havolasi orqali post izohiga narxni yozsa (bot savolisiz): narx qabul qilinadi, muddat so'raladi.
-// Faqat mas'ul menejer, holat «yangi» va qabul qilingan, xabar — faqat raqam (oddiy yozishmalar tegilmaydi)
-async function threadPrice(c, user, msg, did) {
-  const root = msg.message_thread_id || msg.reply_to_message?.message_thread_id || msg.reply_to_message?.message_id;
-  const t = (msg.text || '').trim();
-  if (!root || user.role !== 'cm' || !/^[\d\s.,]+(so['‘ʻ’]?m|сум|sum)?$/i.test(t)) return false;
-  const x = await one(c.db, 'SELECT id FROM requests WHERE tg_discussion_id = ? AND tg_thread_id = ?', did, root);
-  const req = x && await getRequest(c.db, x.id);
-  if (!req || req.manager_id !== user.id || req.status !== 'new' || !req.accepted_at) return false;
-  const price = Math.round(Number(t.replace(/[^\d]/g, '')));
-  if (price < 1000) return false;
-  const sent = await send(c, did, `Narx: <b>${fmtMoney(price)} so‘m</b>.\n⏱ Mahsulot qancha vaqtda keladi? (masalan: <i>3 kun</i>, <i>ertaga</i>). Kafolat va boshqa izohni ham yozishingiz mumkin.`,
-    { reply_to_message_id: msg.message_id });
-  await setState(c.db, msg.from.id, 'g_eta', { id: req.id, g: did, root: req.tg_thread_id, prompt: sent?.result?.message_id ?? null, price });
-  return true;
-}
-// Sotuvchi narx kelgan postning izohiga «olamiz» / «otkaz <sabab>» deb yozsa — tugma bosilgandek ishlaydi
-// (ba'zi Telegram ilovalarida izohdagi tugmalar ko'rinmasligi mumkin). Boshqa yozishmalar tegilmaydi.
-async function sellerWord(c, user, msg, did) {
-  const root = msg.message_thread_id || msg.reply_to_message?.message_thread_id || msg.reply_to_message?.message_id;
-  const t = (msg.text || '').trim();
-  if (!root || user.role !== 'seller' || !t) return false;
-  const buy = /^(✅\s*)?(olamiz|olaman|sotib\s*olamiz|sotib\s*olish|sotib\s*olaman)[.!\s]*$/i.test(t);
-  const m = t.match(/^(🙅\s*)?(mijoz\s+)?(otkaz|отказ)(\s+qildi)?[\s:,.\-—]*(.*)$/is);
-  if (!buy && !m) return false;
-  const x = await one(c.db, 'SELECT id FROM requests WHERE tg_discussion_id = ? AND tg_thread_id = ?', did, root);
-  const req = x && await getRequest(c.db, x.id);
-  if (!req || req.seller_id !== user.id || req.status !== 'priced') return false;
-  try {
-    if (buy) await requestAction(c, user, req.id, 'buy');
-    else await requestAction(c, user, req.id, 'reject', { reason: (m[5] || '').trim().slice(0, 300) || 'Mijoz otkaz qildi' });
-  } catch (err) {
-    if (err instanceof HttpError) { await send(c, did, `❌ ${esc(err.message)}`, { reply_to_message_id: msg.message_id }); return true; }
-    throw err;
-  }
-  return true;
 }
 // Bot savoliga boshqa odam javob yozsa: savol kimga ekanini eslatish (javob qabul qilinmaydi)
 async function notOwnerHint(c, msg, did) {
@@ -911,7 +847,7 @@ async function submitNew(c, chatId, user, data, messageId, skipHistory = false) 
   const full = await getRequest(c.db, r.id);
   const join = await joinButton(c, full, user.id);
   return edit(c, chatId, messageId, `✅ <b>So‘rov №${r.id} yuborildi.</b>\n${esc(r.model)} — ${esc(r.manager_name)} narx yozadi. Javob kelganda shu yerga xabar keladi.\nKuzatish: «⏳ Kutilmoqda».`
-    + (join ? `\n\n⚠️ Menejer bilan yozishma «${esc((await one(c.db, 'SELECT title FROM km_channels WHERE chat_id = ?', full.tg_channel_id))?.title || 'buyurtmalar')}» kanalidagi post izohlarida bo‘ladi. Ko‘rish uchun qo‘shiling 👇` : ''),
+    + (join ? `\n\n⚠️ Menejer bilan yozishma «${esc((await one(c.db, 'SELECT title FROM km_channels WHERE chat_id = ?', full.tg_channel_id))?.title || 'buyurtmalar')}» kanalidagi post izohlarida bo‘ladi. Ko‘rish uchun kanalga qo‘shiling 👇` : ''),
     join ? inline([[join]]) : {});
 }
 
