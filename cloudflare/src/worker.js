@@ -120,7 +120,7 @@ async function notifyFor(c, requestId, action) {
     declined: [r.seller_id, `Menejer rad etdi: №${r.id}`, `${r.model} — ${r.manager_name} rad etdi${r.reject_reason ? `. Sabab: ${r.reject_reason}` : ''}`],
     buy: [r.manager_id, `Sotib olish kerak: №${r.id}`, `${r.model} — ${r.branch} uchun buyurtma bering`],
     buy_auto: [r.manager_id, `Sotib olish kerak: №${r.id}`, `${r.model} — ${r.branch} uchun buyurtma bering (avtomatik tasdiqlandi)`],
-    branch: [r.seller_id, `Boshqa filialda bor: №${r.id}`, `${r.model} — ${r.other_branch} filialida bor. ${r.manager_name}dan so‘rab oling`],
+    branch: [r.seller_id, `Boshqa filialda bor: №${r.id}`, `${r.model} — boshqa filialda bor: ${r.other_branch}. ${r.manager_name}dan so‘rab oling`],
     rejected: [r.manager_id, `Rad etildi: №${r.id}`, `${r.model} — ${r.seller_name} rad etdi${r.reject_reason ? `. Sabab: ${r.reject_reason}` : ''}`],
     reopened: [r.manager_id, `Qayta so‘rov: №${r.id}`,
       `${r.model} — sotuvchi narxdan qoniqmadi (${priceLine(r.prev_price, r.prev_partner)})${r.reopen_note ? `. ${r.reopen_note}` : ''}`],
@@ -556,7 +556,7 @@ export async function requestAction(c, user, id, action, body = {}) {
       return transition(c, req, user, { from: 'rejected', to: 'rejected', role: 'cm', action: 'decline_reason', fields: { reject_reason: reason } });
     }
     case 'branch': { // menejer «📍 Boshqa filialda bor»: filial nomi majburiy, so'rov yopiladi
-      const name = text(body.branch, 100);
+      const name = text(body.branch, 300);
       if (!name) throw new HttpError(400, 'Qaysi filialda borligini yozing');
       return transition(c, req, user, {
         from: 'new', to: 'branch', role: 'cm', action: 'branch', stamp: 'decided_at', fields: { other_branch: name },

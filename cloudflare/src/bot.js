@@ -160,7 +160,7 @@ function newButtons(r, accepted) {
   const at = r.tg_accept_msg_id || r.tg_thread_id;
   const url = hasThread(r) && groupLink(r, at);
   return url
-    ? [[{ text: '💰 Narx berish', url }, rad], [{ text: '📍 Boshqa filialda bor', url }]]
+    ? [[{ text: '💰 Narx berish', url }, rad], [{ text: '📍 Boshqa filialda bor', url: r.tg_branch_msg_id ? groupLink(r, r.tg_branch_msg_id) : url }]]
     : [[btn('💰 Narx berish', `p:${r.id}`), btn('🚫 Rad etish', `dc:${r.id}`)], [btn('📍 Boshqa filialda bor', `ob:${r.id}`)]];
 }
 // Menejer tasdiqlagach tugma yo'q («📦 Sotib olindi» olib tashlangan)
@@ -240,8 +240,8 @@ async function statusComment(c, r, action) {
     case 'accepted': return [`✋ ${esc(r.manager_name)} qabul qildi. Muhokama — shu izohlarda.\n`
       + '💰 <b>Narx</b> — raqam bilan yozing, masalan: <code>1 250 000</code>\n'
       + '🚫 <b>Rad etish</b> — «Rad etish» tugmasi ochgan xabarga javob qilib sababini yozing yoki: <code>rad mahsulot yo‘q</code>\n'
-      + '📍 <b>Boshqa filialda bor</b> — «filial» va nomi, masalan: <code>filial F3</code>'];
-    case 'branch': return [`📍 Mahsulot <b>${esc(r.other_branch)}</b> filialida bor. ${await sel()}, ${esc(r.manager_name)}dan so‘rab oling. So‘rov yopildi.`];
+      + '📍 <b>Boshqa filialda bor</b> — tugma ochgan xabarga javob qilib yozing yoki: <code>filial F3</code>'];
+    case 'branch': return [`📍 Boshqa filialda bor: <b>${esc(r.other_branch)}</b>. ${await sel()}, ${esc(r.manager_name)}dan so‘rab oling. So‘rov yopildi.`];
     case 'priced': return [`💵 ${await sel()}, narx keldi:\n\n${card(view(r, SELLER_VIEW), SELLER_VIEW)}\n\n👇 <b>Sotuvchi maslahatchi tanlaydi</b> (${esc(r.seller_name)}). Menejer bu tugmalarni bosa olmaydi.\nTugmalar kanaldagi postning tagida ham bor. Yoki shu izohga yozing: <b>olamiz</b> yoki <b>otkaz</b> va sababi.`, sellerThreadButtons(r)];
     case 'buy': return [`🛒 ${esc(r.seller_name)} sotib olishni so‘radi. ${await mgr()}, tasdiqlang (yoki saytdagi Doskada kartani «Sotib olishda»ga o‘tkazing):`, [[buyButton(r)]]];
     case 'confirmed': return [`✅ ${esc(r.manager_name)} tasdiqladi — mahsulot <b>sotib olish jarayonida</b>. ${await sel()}`];
@@ -373,6 +373,13 @@ export async function telegramGroupSync(c, r, action) {
     if (sent?.result?.message_id) {
       await run(c.db, 'UPDATE requests SET tg_accept_msg_id = ? WHERE id = ?', sent.result.message_id, r.id);
       r = { ...r, tg_accept_msg_id: sent.result.message_id };
+    }
+    if (!r.tg_branch_msg_id) {
+      const ask = await comment(c, r, '📍 <b>Boshqa filialda bor</b> — menejer, qaysi filialda borligini <b>shu xabarga javob qilib</b> yozing (xabarni chapga suring yoki «Ответить / Javob berish»), masalan: <i>F3 filialida 2 dona bor</i>. Karta saytda shu izoh bilan «Boshqa filialda bor»ga o‘tadi.');
+      if (ask?.result?.message_id) {
+        await run(c.db, 'UPDATE requests SET tg_branch_msg_id = ? WHERE id = ?', ask.result.message_id, r.id);
+        r = { ...r, tg_branch_msg_id: ask.result.message_id };
+      }
     }
     posted = true;
   }
@@ -567,11 +574,13 @@ async function declineReply(c, user, msg, did) {
   if (!root || user.role !== 'cm' || !t) return false;
   const replyTo = msg.reply_to_message?.message_id;
   if (replyTo) {
-    const d = await one(c.db, "SELECT id FROM requests WHERE tg_discussion_id = ? AND tg_thread_id = ? AND tg_decline_msg_id = ? AND status = 'new' AND manager_id = ?", did, root, replyTo, user.id);
+    const d = await one(c.db, "SELECT id, tg_branch_msg_id FROM requests WHERE tg_discussion_id = ? AND tg_thread_id = ? AND ? IN (tg_decline_msg_id, tg_branch_msg_id) AND status = 'new' AND manager_id = ?", did, root, replyTo, user.id);
     if (d) {
-      const reason = t.replace(/^(🚫\s*)?(rad\s+etaman|rad\s+etildi|rad\s+etish|rad|sabab(i)?)(?=$|[\s:,.\-—])[\s:,.\-—]*/i, '').trim() || t;
+      const isBranch = Number(d.tg_branch_msg_id) === Number(replyTo);
+      const reason = isBranch ? t : t.replace(/^(🚫\s*)?(rad\s+etaman|rad\s+etildi|rad\s+etish|rad|sabab(i)?)(?=$|[\s:,.\-—])[\s:,.\-—]*/i, '').trim() || t;
       try {
-        await requestAction(c, user, d.id, 'decline', { reason: reason.slice(0, 300) });
+        if (isBranch) await requestAction(c, user, d.id, 'branch', { branch: t.slice(0, 300) });
+        else await requestAction(c, user, d.id, 'decline', { reason: reason.slice(0, 300) });
       } catch (err) {
         if (!(err instanceof HttpError)) throw err;
         await send(c, did, `❌ ${esc(err.message)}`, { reply_to_message_id: msg.message_id });

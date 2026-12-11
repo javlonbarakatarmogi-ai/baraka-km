@@ -182,9 +182,9 @@ r = await cb(CHANNEL, `a:${idD}`, pD.result.message_id, { channel: true, userId:
 const kbAllD = calls(r, 'editMessageText')[0]?.payload.reply_markup.inline_keyboard || [];
 const kbD = kbAllD[0] || [];
 const accD = to(r, DISC).find((c) => /qabul qildi/.test(c.payload.text || ''));
-check('qabul qilingach: Narx berish va Boshqa filialda bor — «qabul qildi» izohiga, Rad etish — «Rad etish» xabariga havola', kbD[0]?.text === '💰 Narx berish'
+check('qabul qilingach: Narx berish — «qabul qildi» izohiga, Rad etish va Boshqa filialda bor — o‘z xabarlariga havola', kbD[0]?.text === '💰 Narx berish'
   && kbD[0]?.url === `https://t.me/c/777/${accD?.result?.message_id}?thread=${rootD}` && kbD[1]?.text === '🚫 Rad etish' && kbD[1]?.url === `https://t.me/c/777/${askD.result.message_id}?thread=${rootD}`
-  && kbAllD[1]?.[0]?.text === '📍 Boshqa filialda bor' && kbAllD[1][0].url === kbD[0].url, kbAllD);
+  && kbAllD[1]?.[0]?.text === '📍 Boshqa filialda bor' && /^https:\/\/t\.me\/c\/777\/\d+\?thread=/.test(kbAllD[1][0].url) && kbAllD[1][0].url !== kbD[0].url, kbAllD);
 check('«qabul qildi» izohida: narx, rad, filial qanday yoziladi', /1 250 000/.test(accD?.payload.text) && /Rad etish/.test(accD?.payload.text) && /filial F3/.test(accD?.payload.text), accD);
 check('qabul qilingach muhokama izohlarda boshlandi', to(r, DISC).some((c) => /qabul qildi/.test(c.payload.text || '') && c.payload.reply_to_message_id === rootD), r);
 r = await groupMsg(DISC, CM, 'Qaysi rangi kerak?', rootD);
@@ -234,8 +234,10 @@ async function acceptedInThread(model) {
   const p = to(x, CHANNEL).find((c) => c.method === 'sendMessage');
   const f = await autoForward(DISC, CHANNEL, p.result.message_id);
   const ask = to(f, DISC).find((c) => /javob qilib/.test(c.payload.text || ''))?.result?.message_id;
-  await cb(CHANNEL, `a:${id}`, p.result.message_id, { channel: true, userId: CM });
-  return { id, root: 50000 + p.result.message_id, ask };
+  const g = await cb(CHANNEL, `a:${id}`, p.result.message_id, { channel: true, userId: CM });
+  const branchAsk = to(g, DISC).find((c) => /menejer, qaysi filialda/.test(c.payload.text || ''))?.result?.message_id;
+  const kb = calls(g, 'editMessageText').find((c) => String(c.payload.chat_id) === String(CHANNEL))?.payload.reply_markup.inline_keyboard;
+  return { id, root: 50000 + p.result.message_id, ask, branchAsk, kb };
 }
 {
   let x = await newRequest(SELLER, 'televizor', 1, 'Rad havola test', false);
@@ -260,7 +262,7 @@ check('boshqa menejer belgilay olmaydi', !to(r, DISC).some((c) => /filialida bor
 r = await groupMsg(DISC, CM, 'filial', B1.root);
 check('filial nomisiz — nomi so‘raladi', has(r, /Filial nomini ham yozing/), r);
 r = await groupMsg(DISC, CM, 'filial F3', B1.root);
-check('izohda: F3 filialida bor + sotuvchi belgilandi', to(r, DISC).some((c) => /F3<\/b> filialida bor/.test(c.payload.text || '') && /tg:\/\/user\?id=4004/.test(c.payload.text)), r);
+check('izohda: F3 filialida bor + sotuvchi belgilandi', to(r, DISC).some((c) => /Boshqa filialda bor: <b>F3<\/b>/.test(c.payload.text || '') && /tg:\/\/user\?id=4004/.test(c.payload.text)), r);
 check('post 📍, tugmasiz', calls(r, 'editMessageText').some((c) => /^📍/.test(c.payload.text) && !buttons([c]).length), r);
 check('sotuvchiga botda eslatma', to(r, SELLER).some((c) => /Boshqa filialda bor/.test(c.payload.text || '')), r);
 r = await groupMsg(DISC, CM, 'filial F5', B1.root);
@@ -271,6 +273,22 @@ check('«rad» sababsiz — sabab so‘raladi', has(r, /Sababini ham yozing/), r
 r = await groupMsg(DISC, CM, 'Rad: mahsulot ishlab chiqarilmaydi', B2.root);
 check('«rad <sabab>» → rad etildi, sabab izohda', to(r, DISC).some((c) => /rad etdi/.test(c.payload.text || '') && /ishlab chiqarilmaydi/.test(c.payload.text)), r);
 
+console.log('📍 Boshqa filialda bor: tugma izohdagi xabarni ochadi, javob — izoh');
+{
+  const P = await acceptedInThread('Filial javob test');
+  const y0 = await reqOf(P.id);
+  check('qabul qilinganda izohga «Boshqa filialda bor» xabari yozildi', !!P.branchAsk, P);
+  check('postdagi «Boshqa filialda bor» — shu xabarga havola', P.kb?.[1]?.[0]?.url === `https://t.me/c/777/${P.branchAsk}?thread=${P.root}`, P.kb);
+  let y = await groupMsg(DISC, CM2, 'F1 da bor', P.root, { reply_to_message: { message_id: P.branchAsk } });
+  check('boshqa menejer javobi hisobga olinmaydi', (await reqOf(P.id))?.status === 'new', y);
+  y = await groupMsg(DISC, CM, 'F3 filialida 2 dona bor', P.root, { reply_to_message: { message_id: P.branchAsk } });
+  const q = await reqOf(P.id);
+  check('javob → «Boshqa filialda bor», izoh kartada', q?.status === 'branch' && q.other_branch === 'F3 filialida 2 dona bor', q);
+  check('izohda sotuvchi belgilandi, postda 📍 tugmasiz', to(y, DISC).some((c) => /F3 filialida 2 dona bor/.test(c.payload.text || '') && /tg:\/\/user\?id=4004/.test(c.payload.text))
+    && calls(y, 'editMessageText').some((c) => /^📍/.test(c.payload.text) && !buttons([c]).length), y);
+  check('sotuvchiga xabar', to(y, SELLER).some((c) => /F3 filialida 2 dona bor/.test(c.payload.text || '')), y);
+  void y0;
+}
 console.log('Izohda menejer «yo‘q qolmagan» (so‘zsiz rad etish)');
 {
   const N = await acceptedInThread('LG 10 kg test');
