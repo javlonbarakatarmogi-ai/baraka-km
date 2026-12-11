@@ -71,10 +71,11 @@ function show(section) {
   load();
 }
 
-// «Yangilash» tugmasi — Dashbord, Doska va So'rovlarda
+// «Yangilash» tugmasi — Dashbord va So'rovlarda
 function renderTools() {
   const el = document.getElementById('admin-tools');
-  if (!['dashboard', 'board', 'requests'].includes(A.section)) { el.innerHTML = ''; return; }
+  // Doskada «Yangilash» doskaning o'zida (o'ngda, sana filtri yonida)
+  if (!['dashboard', 'requests'].includes(A.section)) { el.innerHTML = ''; return; }
   el.innerHTML = `
     <div class="toolbar">
       <button class="btn small light" id="reload">↻ Yangilash</button>
@@ -415,13 +416,13 @@ function renderBoard(list) {
       <button class="kmgr-btn ${String(m.id) === A.board.manager ? 'on' : ''}" data-mgr="${m.id}">${esc(m.name)}
         <span class="kbadge">${openCount(m.id)}</span></button>`).join('')}
     </div>
-    <div class="hint kboard-hint">Kartani boshqa ustunga suring (yoki «➜ Ko‘chirish»): siz menejer yoki sotuvchi nomidan amal bajarasiz, javob Telegramga ham boradi.</div>
     <div id="kboard-wrap"></div>`;
   body().querySelectorAll('[data-mgr]').forEach((b) => b.addEventListener('click', () => {
     A.board.manager = b.dataset.mgr; A.lastJson = ''; renderBoard(list);
   }));
   drawBoard(document.getElementById('kboard-wrap'), mine, {
-    role: 'admin', showTimes: true, ui: A.board, reload: () => { A.lastJson = ''; return load(true); },
+    role: 'admin', showTimes: true, ui: A.board,
+    hint: 'Kartani boshqa ustunga suring (yoki «➜ Ko‘chirish»): siz menejer yoki sotuvchi nomidan amal bajarasiz, javob Telegramga ham boradi.', reload: () => { A.lastJson = ''; return load(true); },
   });
 }
 

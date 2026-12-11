@@ -92,7 +92,8 @@ const TIME_FIELDS = ['buy_confirmed_at', 'created_at', 'priced_at', 'decided_at'
 function forUser(req, user) {
   if (!req || user.role === 'admin') return req;
   const copy = { ...req, accepted: !!req.accepted_at, confirmed: !!req.buy_confirmed_at, // vaqtsiz belgi: menejer ko'rib chiqyapti
-    eta_arrive: etaArrival(req.cm_comment, req.priced_at) }; // faqat kelish kuni (Doska: «N kun qoldi»)
+    eta_arrive: etaArrival(req.cm_comment, req.priced_at), // faqat kelish kuni (Doska: «N kun qoldi»)
+    created_day: req.created_at ? req.created_at.slice(0, 10) : null }; // faqat tushgan sana (soatsiz) — Doskadagi sana filtri uchun
   for (const f of TIME_FIELDS) delete copy[f];
   return copy;
 }

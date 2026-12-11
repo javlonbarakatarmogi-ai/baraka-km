@@ -55,10 +55,26 @@ let busy = false; // surish yoki oyna ochiq — avtomatik yangilanish doskani qa
 export const boardBusy = () => busy;
 
 // opts: { role, showTimes, ui: { open: Set, more: Set }, reload: async () => {} }
+const FUNNEL = '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 4h18l-7 8.5V19l-4 2v-8.5L3 4z"/></svg>';
+const dmy = (d) => d.split('-').reverse().join('.');
+
+// opts.hint — doska ustidagi izoh (chapda); o'ngda: sana filtri va «Yangilash»
 export function renderBoard(el, list, opts) {
   B = { el, list, ...opts };
-  el.innerHTML = `<div class="kboard">${COLUMNS.map((col) => {
-    const items = list.filter(col.test);
+  const date = opts.ui.date || ''; // tanlangan sana (YYYY-MM-DD): shu kuni tushgan buyurtmalar
+  const shown = date ? list.filter((r) => (r.created_day || r.created_at || '').slice(0, 10) === date) : list;
+  el.innerHTML = `
+  <div class="kbar">
+    <div class="hint">${opts.hint || ''}</div>
+    <div class="kbar-tools">
+      ${date ? `<span class="kdate-chip">📅 ${dmy(date)} · ${shown.length} ta<button type="button" data-kdate-clear title="Filtrni olib tashlash">✕</button></span>` : ''}
+      <span class="kfilter-wrap"><button type="button" class="btn small light kfilter ${date ? 'on' : ''}" data-kfilter title="Buyurtma tushgan sana bo‘yicha filtr" aria-label="Sana bo‘yicha filtr">${FUNNEL}</button>
+        <input type="date" data-kdate value="${date}" tabindex="-1" aria-label="Buyurtma tushgan sana"></span>
+      <button type="button" class="btn small light" data-kreload>↻ Yangilash</button>
+    </div>
+  </div>
+  <div class="kboard">${COLUMNS.map((col) => {
+    const items = shown.filter(col.test);
     const limit = opts.ui.more.has(col.id) ? items.length : COLUMN_LIMIT;
     return `
       <section class="kcol" style="--col:${col.color}" data-col="${col.id}">
@@ -126,6 +142,16 @@ function card(r, col) {
 
 function bind() {
   const { el } = B;
+  const di = el.querySelector('[data-kdate]');
+  el.querySelector('[data-kfilter]').addEventListener('click', () => {
+    try { di.showPicker(); } catch { di.focus(); di.click(); }
+  });
+  di.addEventListener('change', () => { B.ui.date = di.value; renderBoard(B.el, B.list, B); });
+  el.querySelector('[data-kdate-clear]')?.addEventListener('click', () => { B.ui.date = ''; renderBoard(B.el, B.list, B); });
+  el.querySelector('[data-kreload]').addEventListener('click', async (e) => {
+    const b = e.currentTarget; b.disabled = true;
+    try { await B.reload?.(); } finally { b.disabled = false; }
+  });
   const byId = (id) => B.list.find((r) => r.id === Number(id));
   el.querySelectorAll('[data-card]').forEach((c) => c.addEventListener('click', (e) => {
     if (e.target.closest('button:not(.kc-dots)')) return;

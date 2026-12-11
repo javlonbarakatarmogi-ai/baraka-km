@@ -206,7 +206,7 @@ code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 1
 .seg-good { background: var(--green); }
 .seg-bad { background: var(--red); }
 .seg-branch { background: #7c3aed; }
-.seg-open { background: #c9cfdb; }
+.seg-open { background: #e5673b; } /* jarayonda — doskadagi to'q sariq */
 .legend { display: flex; gap: 22px; flex-wrap: wrap; margin-top: 12px; font-size: 14px; }
 .legend i { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 7px; }
 
@@ -353,6 +353,15 @@ main:has(.kboard) { max-width: none; } /* doska — butun ekran kengligida */
 
 /* ---------- Doska: surish va savollar oynasi (board.js) ---------- */
 .kboard-hint { margin: -6px 0 12px; }
+.kbar { display: flex; align-items: center; justify-content: space-between; gap: 10px 16px; flex-wrap: wrap; margin: -6px 0 12px; }
+.kbar .hint { margin: 0; flex: 1 1 320px; }
+.kbar-tools { display: flex; align-items: center; gap: 8px; margin-left: auto; }
+.kfilter-wrap { position: relative; display: inline-flex; }
+.kfilter-wrap input { position: absolute; left: 0; bottom: 0; width: 100%; height: 100%; opacity: 0; border: 0; padding: 0; pointer-events: none; }
+button.btn.kfilter { display: inline-flex; align-items: center; justify-content: center; padding: 6px 10px; }
+button.btn.kfilter.on { background: var(--navy); border-color: var(--navy); color: #fff; }
+.kdate-chip { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 700; color: var(--navy-900); background: var(--navy-50); border: 1px solid var(--navy-100); border-radius: 999px; padding: 4px 6px 4px 10px; }
+.kdate-chip button { border: 0; background: none; cursor: pointer; color: var(--muted); font-size: 13px; padding: 0 4px; }
 .view-switch .hint { margin: 0; }
 .kcard.movable { cursor: grab; }
 .kcard.dragging { opacity: .45; }
