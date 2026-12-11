@@ -154,7 +154,8 @@ function cardButtons(r, user) {
 // Qabul qilingach: «Narx berish», «Rad etish», «Boshqa filialda bor» — izohlar ulangan bo'lsa uchalasi ham
 // to'g'ridan-to'g'ri post izohini ochadi («qabul qildi» xabariga: u yerda nima yozish kerakligi turibdi)
 function newButtons(r, accepted) {
-  if (!accepted) return [[btn('✋ Qabul qildim', `a:${r.id}`), btn('🚫 Rad etish', `dc:${r.id}`)]];
+  // «Rad etish» izohlar ulangan bo'lsa — to'g'ridan-to'g'ri post izohini ochadi (sabab: «rad <sabab>»)
+  if (!accepted) return [[btn('✋ Qabul qildim', `a:${r.id}`), hasThread(r) ? { text: '🚫 Rad etish', url: groupLink(r, r.tg_thread_id) } : btn('🚫 Rad etish', `dc:${r.id}`)]];
   const at = r.tg_accept_msg_id || r.tg_thread_id;
   const url = hasThread(r) && groupLink(r, at);
   return url
@@ -170,6 +171,8 @@ const sellerThreadButtons = (r) => [
 ];
 function groupButtons(r) {
   if (r.status === 'new') return newButtons(r, !!r.accepted_at);
+  // Narx kelganda sotuvchi tugmalari kanal postining o'zida ham (izohdagi tugmalar ba'zi telefonlarda ko'rinmaydi)
+  if (r.status === 'priced') return [sellerThreadButtons(r)[0]];
   if (r.status === 'buy' && !r.buy_confirmed_at) return [[buyButton(r)]];
   return [];
 }
@@ -237,7 +240,7 @@ async function statusComment(c, r, action) {
       + '🚫 <b>Rad etish</b> — «rad» va sababi, masalan: <code>rad mahsulot yo‘q</code>\n'
       + '📍 <b>Boshqa filialda bor</b> — «filial» va nomi, masalan: <code>filial F3</code>'];
     case 'branch': return [`📍 Mahsulot <b>${esc(r.other_branch)}</b> filialida bor. ${await sel()}, ${esc(r.manager_name)}dan so‘rab oling. So‘rov yopildi.`];
-    case 'priced': return [`💵 ${await sel()}, narx keldi:\n\n${card(view(r, SELLER_VIEW), SELLER_VIEW)}\n\n👇 <b>Sotuvchi maslahatchi tanlaydi</b> (${esc(r.seller_name)}). Menejer bu tugmalarni bosa olmaydi.\nTugma ko‘rinmasa — shu izohga yozing: <b>olamiz</b> yoki <b>otkaz</b> va sababi.`, sellerThreadButtons(r)];
+    case 'priced': return [`💵 ${await sel()}, narx keldi:\n\n${card(view(r, SELLER_VIEW), SELLER_VIEW)}\n\n👇 <b>Sotuvchi maslahatchi tanlaydi</b> (${esc(r.seller_name)}). Menejer bu tugmalarni bosa olmaydi.\nTugmalar kanaldagi postning tagida ham bor. Yoki shu izohga yozing: <b>olamiz</b> yoki <b>otkaz</b> va sababi.`, sellerThreadButtons(r)];
     case 'buy': return [`🛒 ${esc(r.seller_name)} sotib olishni so‘radi. ${await mgr()}, tasdiqlang (yoki saytdagi Doskada kartani «Sotib olishda»ga o‘tkazing):`, [[buyButton(r)]]];
     case 'confirmed': return [`✅ ${esc(r.manager_name)} tasdiqladi — mahsulot <b>sotib olish jarayonida</b>. ${await sel()}`];
     case 'buy_auto': return [`🛒 ${esc(r.seller_name)} sotib olishni tanladi — <b>avtomatik tasdiqlandi</b>, mahsulot sotib olish jarayonida.\n${await mgr()}, buyurtma bering. Filial: <b>${esc(r.branch)}</b>`];
@@ -302,7 +305,8 @@ function groupLink(r, messageId) {
 const STATUS_ICON = { new: '🆕', priced: '💵', buy: '🛒', done: '✅', rejected: '🙅', branch: '📍' };
 
 function channelPost(r) {
-  return `${STATUS_ICON[r.status] || ''} ${card({ ...r, accepted: !!r.accepted_at }, CHANNEL_VIEW)}\n\n💬 <i>Muhokama — post ostidagi izohlarda</i>`;
+  const hint = r.status === 'new' && hasThread(r) ? '\n🚫 Rad etish — izohga yozing: <code>rad sabab</code>' : '';
+  return `${STATUS_ICON[r.status] || ''} ${card({ ...r, accepted: !!r.accepted_at }, CHANNEL_VIEW)}\n\n💬 <i>Muhokama — post ostidagi izohlarda</i>${hint}`;
 }
 
 // Izoh (comment) yozish: muhokama guruhida kanal postining nusxasiga javob
@@ -476,8 +480,11 @@ async function onGroupMessage(c, msg) {
     // Post zanjir bog'lanishidan oldin qabul qilingan bo'lsa — «Narx berish» endi izohga havola bo'ladi
     const x = await one(db, 'SELECT id FROM requests WHERE tg_group_msg_id = ? AND tg_channel_id = ?', origin.message_id, chId);
     const req = x && await getRequest(db, x.id);
-    if (req?.status === 'new' && req.accepted_at) {
-      await tg(c, 'editMessageReplyMarkup', { chat_id: chId, message_id: origin.message_id, reply_markup: { inline_keyboard: groupButtons(req) } });
+    // Zanjir bog'langach «Rad etish» (va qabul qilingan bo'lsa «Narx berish») izohga havola bo'ladi
+    if (req?.status === 'new') {
+      const kb = inline(groupButtons(req));
+      if (req.photo_file_id) await tg(c, 'editMessageCaption', { chat_id: chId, message_id: origin.message_id, caption: channelPost(req).slice(0, 1000), parse_mode: 'HTML', ...kb });
+      else await edit(c, chId, origin.message_id, channelPost(req), kb);
     }
     return;
   }
@@ -1300,6 +1307,7 @@ async function onCallback(c, q) {
       case 'r': { // «Mijoz otkaz qildi»: sababni tanlash
         const r = await getRequest(db, arg);
         if (!r || r.seller_id !== user.id) throw new HttpError(403, 'Bu so‘rov sizga tegishli emas');
+        if (!['new', 'priced'].includes(r.status)) throw new HttpError(409, `Holat: «${STATUS_TEXT[r.status]}»`);
         await answer();
         return tg(c, 'editMessageReplyMarkup', { chat_id: chatId, message_id: messageId, reply_markup: { inline_keyboard: [
           ...REFUSE_REASONS.map((x, i) => [btn(x, `rr:${arg}:${i}`)]),

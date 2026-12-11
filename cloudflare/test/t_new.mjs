@@ -98,6 +98,7 @@ check('izohda to‘liq ma’lumot + sotuvchining 3 tugmasi', !!priceMsg && /5 40
 check('sotuvchiga botda kartochka/tugma yo‘q (faqat kanalga qo‘shilish havolasi)', !to(r, SELLER).some((c) => /5 400 000/.test(c.payload.text || '') || buttons([c]).some(Boolean)), r);
 check('menejerga botda hech narsa yo‘q', !to(r, CM).length, r);
 check('post holati 💵', calls(r, 'editMessageCaption').some((c) => /^💵/.test(c.payload.caption)), r);
+check('kanal postining o‘zida ham «Sotib olish» va «Mijoz otkaz qildi»', calls(r, 'editMessageCaption').some((c) => /^💵/.test(c.payload.caption) && buttons([c]).join() === 'b:1,r:1'), r);
 const priceMid = priceMsg.result.message_id;
 
 console.log('Menejerga yozish (izohda)');
@@ -128,6 +129,8 @@ await groupMsg(DISC, CM, '5 100 000', root, { reply_to_message: { message_id: ro
 r = await groupMsg(DISC, CM, 'ertaga', root, { reply_to_message: { message_id: root } });
 const p2m = to(r, DISC).find((c) => /narx keldi/.test(c.payload.text || ''));
 check('yangi narx izohda', !!p2m && /5 100 000/.test(p2m.payload.text), r);
+r = await cb(CHANNEL, 'b:1', postId, { channel: true, userId: CM });
+check('kanal postidagi «Sotib olish»ni menejer bosa olmaydi', alerts(r).some((a) => /tegishli emas|rolingiz uchun emas/i.test(a)) && !to(r, DISC).length, r);
 r = await cb(DISC, 'b:1', p2m.result.message_id, { group: true, userId: SELLER });
 check('menejerdan tasdiq so‘raldi (izohda, belgilab)', to(r, DISC).some((c) => /sotib olishni so‘radi/.test(c.payload.text || '') && /tg:\/\/user\?id=2002/.test(c.payload.text) && buttons([c]).includes('bc:1')), r);
 check('sotuvchi tugmalari olib tashlandi', calls(r, 'editMessageReplyMarkup').some((c) => c.payload.message_id === p2m.result.message_id), r);
@@ -206,6 +209,19 @@ async function acceptedInThread(model) {
   await cb(CHANNEL, `a:${id}`, p.result.message_id, { channel: true, userId: CM });
   return { id, root: 50000 + p.result.message_id };
 }
+{
+  let x = await newRequest(SELLER, 'televizor', 1, 'Rad havola test', false);
+  x = await cb(SELLER, 'nc_ok');
+  const p = to(x, CHANNEL).find((c) => c.method === 'sendMessage');
+  x = await autoForward(DISC, CHANNEL, p.result.message_id);
+  const root = 50000 + p.result.message_id;
+  const e = calls(x, 'editMessageText').find((c) => String(c.payload.chat_id) === String(CHANNEL));
+  const row = e?.payload.reply_markup.inline_keyboard[0] || [];
+  check('qabul qilinmagan: «Rad etish» to‘g‘ridan-to‘g‘ri izohni ochadi, postda «rad sabab» ko‘rsatmasi', row[0]?.callback_data?.startsWith('a:') && row[1]?.text === '🚫 Rad etish'
+    && row[1]?.url === `https://t.me/c/777/${root}?thread=${root}` && /rad sabab/.test(e.payload.text), x);
+  x = await groupMsg(DISC, CM, 'rad Bizda bunday model yo‘q', root);
+  check('qabul qilmasdan izohga «rad …» → rad etildi', calls(x, 'editMessageText').some((c) => /Rad etildi/.test(c.payload.text) && /Bizda bunday model/.test(c.payload.text) && !buttons([c]).length), x);
+}
 const B1 = await acceptedInThread('Hisense 43 A6K');
 r = await groupMsg(DISC, CM, 'Filial F3 da ko‘rdingizmi?', B1.root);
 check('savol («Filial … ?») filial deb olinmaydi', !to(r, DISC).length, r);
@@ -227,6 +243,20 @@ check('«rad» sababsiz — sabab so‘raladi', has(r, /Sababini ham yozing/), r
 r = await groupMsg(DISC, CM, 'Rad: mahsulot ishlab chiqarilmaydi', B2.root);
 check('«rad <sabab>» → rad etildi, sabab izohda', to(r, DISC).some((c) => /rad etdi/.test(c.payload.text || '') && /ishlab chiqarilmaydi/.test(c.payload.text)), r);
 
+console.log('Sotuvchi kanal postidagi «Sotib olish»ni bosadi (izohdagi tugma ko‘rinmasa)');
+{
+  const P = await acceptedInThread('Artel 9D test');
+  await groupMsg(DISC, CM, '1 500 000', P.root, { reply_to_message: { message_id: P.root } });
+  let y = await groupMsg(DISC, CM, 'ertaga', P.root, { reply_to_message: { message_id: P.root } });
+  const post = P.root - 50000;
+  check('narxdan keyin postda b/r tugmalari', [...calls(y, 'editMessageText'), ...calls(y, 'editMessageCaption')].some((c) => String(c.payload.chat_id) === String(CHANNEL) && buttons([c]).join() === `b:${P.id},r:${P.id}`), y);
+  y = await cb(CHANNEL, `b:${P.id}`, post, { channel: true, userId: SELLER });
+  check('postdan «Sotib olish» → menejerdan tasdiq so‘raldi (izohda)', to(y, DISC).some((c) => /sotib olishni so‘radi/.test(c.payload.text || '')), y);
+  check('post endi «Tasdiqlash» tugmasi bilan', [...calls(y, 'editMessageText'), ...calls(y, 'editMessageCaption')].some((c) => String(c.payload.chat_id) === String(CHANNEL) && buttons([c]).join() === `bc:${P.id}`), y);
+  y = await cb(CHANNEL, `r:${P.id}`, post, { channel: true, userId: SELLER });
+  check('endi «otkaz» bosilmaydi (holat o‘zgargan)', !calls(y, 'editMessageReplyMarkup').length && alerts(y).some((a) => /Holat/.test(a)), y);
+}
+
 console.log('Izohlar zanjiri qabul qilingandan keyin bog‘lansa');
 r = await newRequest(SELLER2, 'televizor', 1, 'Bosch Serie 6 HBA', false);
 r = await cb(SELLER2, 'nc_ok');
@@ -236,7 +266,7 @@ r = await cb(CHANNEL, `a:${idE}`, pE.result.message_id, { channel: true, userId:
 check('zanjir yo‘q paytda qabul qilindi', alerts(r).some((a) => /Qabul qilindi/.test(a)), r);
 r = await autoForward(DISC, CHANNEL, pE.result.message_id);
 const rootE = 50000 + pE.result.message_id;
-const fixE = calls(r, 'editMessageReplyMarkup').find((c) => c.payload.chat_id == CHANNEL && c.payload.message_id === pE.result.message_id);
+const fixE = [...calls(r, 'editMessageText'), ...calls(r, 'editMessageCaption')].find((c) => String(c.payload.chat_id) === String(CHANNEL) && c.payload.message_id === pE.result.message_id);
 check('zanjir bog‘langach «Narx berish» izohga havola bo‘ldi', fixE?.payload.reply_markup.inline_keyboard[0][0].url === `https://t.me/c/777/${rootE}?thread=${rootE}`
   && fixE.payload.reply_markup.inline_keyboard[0][0].text === '💰 Narx berish', r);
 await cb(CHANNEL, `dc:${idE}`, pE.result.message_id, { channel: true, userId: CM });
@@ -455,4 +485,5 @@ a = await api(`/api/requests/${idA}/confirm`, { method: 'POST', token: tz });
 check('qayta tasdiqlab bo‘lmaydi (allaqachon tasdiqlangan)', a.status === 409, a);
 check('belgi yana o‘zgardi', (await api('/api/stamp', { token: ts })).data.v > st1);
 check('belgi kirmasdan berilmaydi', (await api('/api/stamp')).status === 401);
+
 done();
