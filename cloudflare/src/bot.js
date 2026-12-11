@@ -155,11 +155,12 @@ function cardButtons(r, user) {
 // to'g'ridan-to'g'ri post izohini ochadi («qabul qildi» xabariga: u yerda nima yozish kerakligi turibdi)
 function newButtons(r, accepted) {
   // «Rad etish» izohlar ulangan bo'lsa — to'g'ridan-to'g'ri post izohini ochadi (sabab: «rad <sabab>»)
-  if (!accepted) return [[btn('✋ Qabul qildim', `a:${r.id}`), btn('🚫 Rad etish', `dc:${r.id}`)]];
+  const rad = hasThread(r) && r.tg_decline_msg_id ? { text: '🚫 Rad etish', url: groupLink(r, r.tg_decline_msg_id) } : btn('🚫 Rad etish', `dc:${r.id}`);
+  if (!accepted) return [[btn('✋ Qabul qildim', `a:${r.id}`), rad]];
   const at = r.tg_accept_msg_id || r.tg_thread_id;
   const url = hasThread(r) && groupLink(r, at);
   return url
-    ? [[{ text: '💰 Narx berish', url }, btn('🚫 Rad etish', `dc:${r.id}`)], [{ text: '📍 Boshqa filialda bor', url }]]
+    ? [[{ text: '💰 Narx berish', url }, rad], [{ text: '📍 Boshqa filialda bor', url }]]
     : [[btn('💰 Narx berish', `p:${r.id}`), btn('🚫 Rad etish', `dc:${r.id}`)], [btn('📍 Boshqa filialda bor', `ob:${r.id}`)]];
 }
 // Menejer tasdiqlagach tugma yo'q («📦 Sotib olindi» olib tashlangan)
@@ -238,7 +239,7 @@ async function statusComment(c, r, action) {
   switch (action) {
     case 'accepted': return [`✋ ${esc(r.manager_name)} qabul qildi. Muhokama — shu izohlarda.\n`
       + '💰 <b>Narx</b> — raqam bilan yozing, masalan: <code>1 250 000</code>\n'
-      + '🚫 <b>Rad etish</b> — sababini yozing, masalan: <code>yo‘q, qolmagan</code> yoki <code>rad mahsulot yo‘q</code>\n'
+      + '🚫 <b>Rad etish</b> — «Rad etish» tugmasi ochgan xabarga javob qilib sababini yozing yoki: <code>rad mahsulot yo‘q</code>\n'
       + '📍 <b>Boshqa filialda bor</b> — «filial» va nomi, masalan: <code>filial F3</code>'];
     case 'branch': return [`📍 Mahsulot <b>${esc(r.other_branch)}</b> filialida bor. ${await sel()}, ${esc(r.manager_name)}dan so‘rab oling. So‘rov yopildi.`];
     case 'priced': return [`💵 ${await sel()}, narx keldi:\n\n${card(view(r, SELLER_VIEW), SELLER_VIEW)}\n\n👇 <b>Sotuvchi maslahatchi tanlaydi</b> (${esc(r.seller_name)}). Menejer bu tugmalarni bosa olmaydi.\nTugmalar kanaldagi postning tagida ham bor. Yoki shu izohga yozing: <b>olamiz</b> yoki <b>otkaz</b> va sababi.`, sellerThreadButtons(r)];
@@ -486,6 +487,14 @@ async function onGroupMessage(c, msg) {
     const req = x && await getRequest(db, x.id);
     // Zanjir bog'langach «Rad etish» (va qabul qilingan bo'lsa «Narx berish») izohga havola bo'ladi
     if (req?.status === 'new') {
+      if (!req.tg_decline_msg_id) {
+        const ask = await send(c, did, '🚫 <b>Rad etish</b> — menejer, sababini <b>shu xabarga javob qilib</b> yozing (xabarni chapga suring yoki «Ответить / Javob berish»). Karta saytda sabab bilan «Rad etilgan»ga o‘tadi.',
+          { reply_to_message_id: msg.message_id });
+        if (ask?.result?.message_id) {
+          await run(db, 'UPDATE requests SET tg_decline_msg_id = ? WHERE id = ?', ask.result.message_id, req.id);
+          req.tg_decline_msg_id = ask.result.message_id;
+        }
+      }
       const kb = inline(groupButtons(req));
       if (req.photo_file_id) await tg(c, 'editMessageCaption', { chat_id: chId, message_id: origin.message_id, caption: channelPost(req).slice(0, 1000), parse_mode: 'HTML', ...kb });
       else await edit(c, chId, origin.message_id, channelPost(req), kb);
@@ -497,6 +506,7 @@ async function onGroupMessage(c, msg) {
   const user = await linkedUser(db, msg.from.id);
   if (!user) return;
   // Izohlarda bot so'ragan javob (narx, muddat, sabab, menejerga xabar). Oddiy yozishmalar izohlarda qoladi — botga ko'chirilmaydi.
+  if (await declineReply(c, user, msg, did)) return;
   const st = await getState(db, msg.from.id);
   if (!st.state?.startsWith('g_') || String(st.data.g) !== did) {
     if (await threadPrice(c, user, msg, did)) return;
@@ -550,6 +560,28 @@ async function sellerWord(c, user, msg, did) {
 }
 // Menejer «Rad etish» / «Boshqa filialda bor» havolasi bilan izohga kirib yozadi:
 // «rad <sabab>» → rad etiladi, «filial <nomi>» → «Boshqa filialda bor», so'rov yopiladi. Boshqa yozishmalar tegilmaydi.
+// Menejer «🚫 Rad etish» xabariga javob yozsa — so'rov shu sabab bilan rad etiladi (boshqa savol holatidan ustun)
+async function declineReply(c, user, msg, did) {
+  const root = msg.message_thread_id || msg.reply_to_message?.message_thread_id;
+  const t = (msg.text || msg.caption || '').trim();
+  if (!root || user.role !== 'cm' || !t) return false;
+  const replyTo = msg.reply_to_message?.message_id;
+  if (replyTo) {
+    const d = await one(c.db, "SELECT id FROM requests WHERE tg_discussion_id = ? AND tg_thread_id = ? AND tg_decline_msg_id = ? AND status = 'new' AND manager_id = ?", did, root, replyTo, user.id);
+    if (d) {
+      const reason = t.replace(/^(🚫\s*)?(rad\s+etaman|rad\s+etildi|rad\s+etish|rad|sabab(i)?)(?=$|[\s:,.\-—])[\s:,.\-—]*/i, '').trim() || t;
+      try {
+        await requestAction(c, user, d.id, 'decline', { reason: reason.slice(0, 300) });
+      } catch (err) {
+        if (!(err instanceof HttpError)) throw err;
+        await send(c, did, `❌ ${esc(err.message)}`, { reply_to_message_id: msg.message_id });
+      }
+      await clearState(c.db, msg.from.id);
+      return true;
+    }
+  }
+  return false;
+}
 async function managerWord(c, user, msg, did) {
   const root = msg.message_thread_id || msg.reply_to_message?.message_thread_id || msg.reply_to_message?.message_id;
   const t = (msg.text || '').trim();
