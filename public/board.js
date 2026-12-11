@@ -103,7 +103,7 @@ function card(r, col) {
       <div class="kc-who">${who}</div>
       ${r.price != null ? `<div class="kc-price">${money(r.price)}${r.cm_comment && col !== 'buy' ? ` <span>· ${esc(r.cm_comment)}</span>` : ''}</div>` : ''}
       ${eta ? `<div class="kc-eta${eta.late ? ' late' : ''}" title="Menejer yozgan: ${esc(r.cm_comment)}">⏱ ${esc(eta.text)}</div>` : ''}
-      ${r.status === 'rejected' && r.reject_reason ? `<div class="kc-reason">Sabab: ${esc(r.reject_reason)}</div>` : ''}
+      ${r.status === 'rejected' ? `<div class="kc-reason">Sabab: ${r.reject_reason ? esc(r.reject_reason) : '<i>menejer Telegram izohida yozmoqda…</i>'}</div>` : ''}
       ${r.status === 'branch' && r.other_branch ? `<div class="kc-branch">📍 Filial: <b>${esc(r.other_branch)}</b>${B.role === 'seller' ? ' — menejerdan so‘rab oling' : ''}</div>` : ''}
       ${sellerChose(r) && !confirmed(r) ? `<div class="kc-chose">🛒 Sotuvchi «Sotib olish»ni bosdi${B.role === 'seller' ? ' — menejer tasdig‘i kutilmoqda' : ' — «Sotib olishda»ga o‘tkazing'}</div>` : ''}
       ${canConfirm || canBuy || targets.length ? `<div class="kc-acts">

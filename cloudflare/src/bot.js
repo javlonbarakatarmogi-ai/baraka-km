@@ -155,11 +155,11 @@ function cardButtons(r, user) {
 // to'g'ridan-to'g'ri post izohini ochadi («qabul qildi» xabariga: u yerda nima yozish kerakligi turibdi)
 function newButtons(r, accepted) {
   // «Rad etish» izohlar ulangan bo'lsa — to'g'ridan-to'g'ri post izohini ochadi (sabab: «rad <sabab>»)
-  if (!accepted) return [[btn('✋ Qabul qildim', `a:${r.id}`), hasThread(r) ? { text: '🚫 Rad etish', url: groupLink(r, r.tg_thread_id) } : btn('🚫 Rad etish', `dc:${r.id}`)]];
+  if (!accepted) return [[btn('✋ Qabul qildim', `a:${r.id}`), btn('🚫 Rad etish', `dc:${r.id}`)]];
   const at = r.tg_accept_msg_id || r.tg_thread_id;
   const url = hasThread(r) && groupLink(r, at);
   return url
-    ? [[{ text: '💰 Narx berish', url }, { text: '🚫 Rad etish', url }], [{ text: '📍 Boshqa filialda bor', url }]]
+    ? [[{ text: '💰 Narx berish', url }, btn('🚫 Rad etish', `dc:${r.id}`)], [{ text: '📍 Boshqa filialda bor', url }]]
     : [[btn('💰 Narx berish', `p:${r.id}`), btn('🚫 Rad etish', `dc:${r.id}`)], [btn('📍 Boshqa filialda bor', `ob:${r.id}`)]];
 }
 // Menejer tasdiqlagach tugma yo'q («📦 Sotib olindi» olib tashlangan)
@@ -174,6 +174,7 @@ function groupButtons(r) {
   // Narx kelganda sotuvchi tugmalari kanal postining o'zida ham (izohdagi tugmalar ba'zi telefonlarda ko'rinmaydi)
   if (r.status === 'priced') return [sellerThreadButtons(r)[0]];
   if (r.status === 'buy' && !r.buy_confirmed_at) return [[buyButton(r)]];
+  if (r.status === 'rejected' && !r.reject_reason && r.decided_at && hasThread(r)) return [[{ text: '✍️ Sababini izohga yozish ↗', url: groupLink(r, r.tg_accept_msg_id || r.tg_thread_id) }]];
   return [];
 }
 
@@ -246,7 +247,10 @@ async function statusComment(c, r, action) {
     case 'buy_auto': return [`🛒 ${esc(r.seller_name)} sotib olishni tanladi — <b>avtomatik tasdiqlandi</b>, mahsulot sotib olish jarayonida.\n${await mgr()}, buyurtma bering. Filial: <b>${esc(r.branch)}</b>`];
     case 'purchased': return [`📦 Sotib olindi. So‘rov yopildi. ${await sel()}`];
     case 'rejected': return [`🙅 Mijoz tomonidan bekor qilindi.\nSabab: ${esc(r.reject_reason || '—')}`];
-    case 'declined': return [`🚫 ${esc(r.manager_name)} rad etdi.\nSabab: ${esc(r.reject_reason || '—')}`];
+    case 'declined': return [r.reject_reason
+      ? `🚫 ${esc(r.manager_name)} rad etdi.\nSabab: ${esc(r.reject_reason)}`
+      : `🚫 ${esc(r.manager_name)} rad etdi. ${await mgr()}, <b>sababini shu izohga yozing</b> — saytda ham ko‘rinadi.`];
+    case 'decline_reason': return [`🚫 Rad etish sababi (${esc(r.manager_name)}): ${esc(r.reject_reason)}. ${await sel()}, ma’lumot uchun.`];
     case 'reopened': return [`🔁 ${esc(r.seller_name)} narxdan qoniqmadi${r.reopen_note ? `: ${esc(r.reopen_note)}` : ''}. ${await mgr()}, yangi narx bering.`];
   }
   return [];
@@ -305,7 +309,7 @@ function groupLink(r, messageId) {
 const STATUS_ICON = { new: '🆕', priced: '💵', buy: '🛒', done: '✅', rejected: '🙅', branch: '📍' };
 
 function channelPost(r) {
-  const hint = r.status === 'new' && hasThread(r) ? '\n🚫 Rad etish — izohga yozing: <code>rad sabab</code>' : '';
+  const hint = '';
   return `${STATUS_ICON[r.status] || ''} ${card({ ...r, accepted: !!r.accepted_at }, CHANNEL_VIEW)}\n\n💬 <i>Muhokama — post ostidagi izohlarda</i>${hint}`;
 }
 
@@ -550,6 +554,18 @@ async function managerWord(c, user, msg, did) {
   const root = msg.message_thread_id || msg.reply_to_message?.message_thread_id || msg.reply_to_message?.message_id;
   const t = (msg.text || '').trim();
   if (!root || user.role !== 'cm' || !t) return false;
+  // «Rad etish» bosilgan, sababi hali yozilmagan: menejerning shu izohdagi birinchi yozuvi — sabab
+  const pend = await one(c.db, "SELECT id FROM requests WHERE tg_discussion_id = ? AND tg_thread_id = ? AND status = 'rejected' AND reject_reason IS NULL AND manager_id = ?", did, root, user.id);
+  if (pend) {
+    const reason = t.replace(/^(🚫\s*)?(rad\s+etaman|rad\s+etildi|rad\s+etish|rad|sabab(i)?)(?=$|[\s:,.\-—])[\s:,.\-—]*/i, '').trim() || t;
+    try {
+      await requestAction(c, user, pend.id, 'decline_reason', { reason: reason.slice(0, 300) });
+    } catch (err) {
+      if (!(err instanceof HttpError)) throw err;
+      await send(c, did, `❌ ${esc(err.message)}`, { reply_to_message_id: msg.message_id });
+    }
+    return true;
+  }
   const dec = t.match(/^(🚫\s*)?(rad\s+etaman|rad\s+etildi|rad\s+etish|rad)(?=$|[\s:,.\-—])[\s:,.\-—]*(.*)$/is);
   const br = t.match(/^(📍\s*)?(boshqa\s+filialda(\s+bor)?|filialda\s+bor|filial)(?=$|[\s:,.\-—])[\s:,.\-—]*(.*)$/is);
   // «yo‘q, qolmagan», «tugagan», «mavjud emas»… — rad etish (sabab — butun matn; savol emas)
@@ -1246,6 +1262,12 @@ async function onCallback(c, q) {
         if (!r) throw new HttpError(404, 'So‘rov topilmadi');
         if (user.role !== 'cm' || r.manager_id !== user.id) throw new HttpError(403, 'Bu so‘rov sizga tegishli emas');
         if (r.status !== 'new') throw new HttpError(409, `Holat: «${STATUS_TEXT[r.status]}»`);
+        if (cmd === 'dc' && hasThread(r)) {
+          const prev = await getState(db, privateId);
+          if (prev.state && Number(prev.data?.id) === r.id) await clearState(db, privateId); // shu so'rovning eski savoli (narx/muddat) bekor
+          await requestAction(c, user, r.id, 'decline', { reasonLater: true });
+          return answer('Rad etildi 🚫 Sababini post izohiga yozing — saytda ham ko‘rinadi', true);
+        }
         if (hasThread(r)) {
           const state = cmd === 'p' ? 'g_price' : 'g_decline';
           // Qayta bosilsa — yangi savol yozilmaydi, o'sha izohga olib boriladi

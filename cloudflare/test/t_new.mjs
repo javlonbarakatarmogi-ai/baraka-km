@@ -167,6 +167,7 @@ r = await cb(SELLER2, 'nc_ok');
 check('boshqa kategoriyada o‘xshash qidirilmaydi', idOf(r) > idQ, r);
 
 console.log('Menejer: 🚫 Rad etish (sabab izohga)');
+const reqOf = async (id) => (await api('/api/requests', { token: await token('vali') })).data.find((x) => x.id === id);
 r = await newRequest(SELLER, 'televizor', 1, 'LG OLED C3 65', false);
 r = await cb(SELLER, 'nc_ok');
 const idD = idOf(r);
@@ -178,8 +179,8 @@ r = await cb(CHANNEL, `a:${idD}`, pD.result.message_id, { channel: true, userId:
 const kbAllD = calls(r, 'editMessageText')[0]?.payload.reply_markup.inline_keyboard || [];
 const kbD = kbAllD[0] || [];
 const accD = to(r, DISC).find((c) => /qabul qildi/.test(c.payload.text || ''));
-check('qabul qilingach: Narx berish + Rad etish + Boshqa filialda bor — uchalasi «qabul qildi» izohiga havola', kbD[0]?.text === '💰 Narx berish'
-  && kbD[0]?.url === `https://t.me/c/777/${accD?.result?.message_id}?thread=${rootD}` && kbD[1]?.text === '🚫 Rad etish' && kbD[1]?.url === kbD[0].url
+check('qabul qilingach: Narx berish va Boshqa filialda bor — «qabul qildi» izohiga havola, Rad etish — darhol', kbD[0]?.text === '💰 Narx berish'
+  && kbD[0]?.url === `https://t.me/c/777/${accD?.result?.message_id}?thread=${rootD}` && kbD[1]?.text === '🚫 Rad etish' && kbD[1]?.callback_data === `dc:${idD}`
   && kbAllD[1]?.[0]?.text === '📍 Boshqa filialda bor' && kbAllD[1][0].url === kbD[0].url, kbAllD);
 check('«qabul qildi» izohida: narx, rad, filial qanday yoziladi', /1 250 000/.test(accD?.payload.text) && /rad mahsulot/.test(accD?.payload.text) && /filial F3/.test(accD?.payload.text), accD);
 check('qabul qilingach muhokama izohlarda boshlandi', to(r, DISC).some((c) => /qabul qildi/.test(c.payload.text || '') && c.payload.reply_to_message_id === rootD), r);
@@ -193,11 +194,19 @@ check('izohga to‘g‘ridan-to‘g‘ri yozilgan narx → muddat so‘raldi («
 r = await cb(CHANNEL, `dc:${idD}`, pD.result.message_id, { channel: true, userId: CM2 });
 check('boshqa menejer rad eta olmaydi', alerts(r).some((a) => /tegishli emas|rolingiz/.test(a)), r);
 r = await cb(CHANNEL, `dc:${idD}`, pD.result.message_id, { channel: true, userId: CM });
-check('sabab post izohida so‘raladi', to(r, DISC).some((c) => /sababdan rad etyapsiz/.test(c.payload.text || '') && c.payload.reply_to_message_id === rootD) && !to(r, CM).length, r);
-r = await groupMsg(DISC, CM, 'Bu model ishlab chiqarilmaydi', rootD, { reply_to_message: { message_id: rootD } });
-check('sabab post izohiga tushdi', to(r, DISC).some((c) => /rad etdi/.test(c.payload.text || '') && /ishlab chiqarilmaydi/.test(c.payload.text) && c.payload.reply_to_message_id === rootD), r);
-check('sotuvchiga eslatma sabab bilan', to(r, SELLER).some((c) => /Menejer rad etdi/.test(c.payload.text || '') && /ishlab chiqarilmaydi/.test(c.payload.text)), r);
-check('post 🙅, tugmasiz', calls(r, 'editMessageText').some((c) => /^🙅/.test(c.payload.text) && !buttons([c]).length), r);
+check('bosilishi bilan rad etildi (saytda «Rad etilgan»)', (await reqOf(idD))?.status === 'rejected', r);
+check('izohda menejer belgilanib sababi so‘raldi', to(r, DISC).some((c) => /rad etdi/.test(c.payload.text || '') && /sababini shu izohga yozing/.test(c.payload.text) && /tg:\/\/user\?id=2002/.test(c.payload.text) && c.payload.reply_to_message_id === rootD), r);
+check('postda «Sababini izohga yozish ↗» havolasi', calls(r, 'editMessageText').some((c) => /^🙅/.test(c.payload.text) && (c.payload.reply_markup?.inline_keyboard?.[0]?.[0]?.url || '').startsWith('https://t.me/c/777/')), r);
+check('menejerga ogohlantirish', alerts(r).some((a) => /Rad etildi/.test(a)), r);
+r = await groupMsg(DISC, CM2, 'boshqa menejer gapi', rootD);
+check('boshqa menejer yozgani sabab emas', !calls(r, 'editMessageText').length, r);
+r = await groupMsg(DISC, CM, 'Bu model ishlab chiqarilmaydi', rootD);
+check('izohga yozilgan sabab saqlandi', (await reqOf(idD))?.reject_reason === 'Bu model ishlab chiqarilmaydi', r);
+check('izohda: rad etish sababi', to(r, DISC).some((c) => /Rad etish sababi/.test(c.payload.text || '') && /ishlab chiqarilmaydi/.test(c.payload.text)), r);
+check('sotuvchiga eslatma sabab bilan', to(r, SELLER).some((c) => /ishlab chiqarilmaydi/.test(c.payload.text || '')), r);
+check('post 🙅, sabab bilan, tugmasiz', calls(r, 'editMessageText').some((c) => /^🙅/.test(c.payload.text) && /ishlab chiqarilmaydi/.test(c.payload.text) && !buttons([c]).length), r);
+r = await groupMsg(DISC, CM, 'keyingi oddiy gap', rootD);
+check('keyingi yozuv sababni o‘zgartirmaydi', (await reqOf(idD))?.reject_reason === 'Bu model ishlab chiqarilmaydi' && !calls(r, 'editMessageText').length, r);
 
 console.log('Izohda menejer: «filial F3» va «rad <sabab>»');
 async function acceptedInThread(model) {
@@ -217,8 +226,7 @@ async function acceptedInThread(model) {
   const root = 50000 + p.result.message_id;
   const e = calls(x, 'editMessageText').find((c) => String(c.payload.chat_id) === String(CHANNEL));
   const row = e?.payload.reply_markup.inline_keyboard[0] || [];
-  check('qabul qilinmagan: «Rad etish» to‘g‘ridan-to‘g‘ri izohni ochadi, postda «rad sabab» ko‘rsatmasi', row[0]?.callback_data?.startsWith('a:') && row[1]?.text === '🚫 Rad etish'
-    && row[1]?.url === `https://t.me/c/777/${root}?thread=${root}` && /rad sabab/.test(e.payload.text), x);
+  check('qabul qilinmagan: Qabul qildim + Rad etish (darhol)', row[0]?.callback_data?.startsWith('a:') && row[1]?.text === '🚫 Rad etish' && row[1]?.callback_data?.startsWith('dc:'), x);
   x = await groupMsg(DISC, CM, 'rad Bizda bunday model yo‘q', root);
   check('qabul qilmasdan izohga «rad …» → rad etildi', calls(x, 'editMessageText').some((c) => /Rad etildi/.test(c.payload.text) && /Bizda bunday model/.test(c.payload.text) && !buttons([c]).length), x);
 }

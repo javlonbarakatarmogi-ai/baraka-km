@@ -116,6 +116,7 @@ async function notifyFor(c, requestId, action) {
   const n = {
     created: [r.manager_id, `Yangi so‘rov №${r.id}`, `${r.model} — ${r.seller_name}, ${r.branch}`],
     priced: [r.seller_id, `Narx keldi: №${r.id}`, `${r.model}: ${priceLine(r.price, r.partner)}${r.cm_comment ? `. ${r.cm_comment}` : ''}`],
+    decline_reason: [r.seller_id, `Rad etish sababi: №${r.id}`, `${r.model} — ${r.manager_name}: ${r.reject_reason}`],
     declined: [r.seller_id, `Menejer rad etdi: №${r.id}`, `${r.model} — ${r.manager_name} rad etdi${r.reject_reason ? `. Sabab: ${r.reject_reason}` : ''}`],
     buy: [r.manager_id, `Sotib olish kerak: №${r.id}`, `${r.model} — ${r.branch} uchun buyurtma bering`],
     buy_auto: [r.manager_id, `Sotib olish kerak: №${r.id}`, `${r.model} — ${r.branch} uchun buyurtma bering (avtomatik tasdiqlandi)`],
@@ -198,7 +199,7 @@ async function transition(c, req, user, { from, to, role, fields = {}, stamp, st
   }
   if (req.status !== from) throw new HttpError(409, `So‘rov holati: «${STATUS_TEXT[req.status]}». Bu amalni bajarib bo‘lmaydi`);
 
-  const sets = ['status = ?', `updated_at = ${NOW}`, ...[stamp, ...stamps].map((f) => `${f} = ${NOW}`)];
+  const sets = ['status = ?', `updated_at = ${NOW}`, ...[stamp, ...stamps].filter(Boolean).map((f) => `${f} = ${NOW}`)];
   const vals = [to];
   for (const [k, v] of Object.entries(fields)) { sets.push(`${k} = ?`); vals.push(v); }
   // updated_at bo'yicha ham tekshiramiz: bir vaqtda ikki amal bir-birini bosib ketmasin
@@ -542,12 +543,18 @@ export async function requestAction(c, user, id, action, body = {}) {
           accepted_at: null, reopen_count: (req.reopen_count || 0) + 1, reopen_note: text(body.note, 500) || null,
         },
       });
-    case 'decline': // menejer «🚫 Rad etish»: sababi majburiy, so'rov yopiladi
-      if (!text(body.reason, 300)) throw new HttpError(400, 'Rad etish sababini yozing');
+    case 'decline': // menejer «🚫 Rad etish»: sababi majburiy (botda: avval yopiladi, sababi izohdan keyin yoziladi), so'rov yopiladi
+      if (!text(body.reason, 300) && !body.reasonLater) throw new HttpError(400, 'Rad etish sababini yozing');
       return transition(c, req, user, {
         from: 'new', to: 'rejected', role: 'cm', action: 'declined', stamp: 'decided_at',
-        fields: { reject_reason: text(body.reason, 300) },
+        fields: { reject_reason: text(body.reason, 300) || null },
       });
+    case 'decline_reason': { // bot: rad etilgandan keyin menejer izohga yozgan sabab
+      const reason = text(body.reason, 300);
+      if (!reason) throw new HttpError(400, 'Rad etish sababini yozing');
+      if (req.reject_reason) throw new HttpError(409, 'Sabab allaqachon yozilgan');
+      return transition(c, req, user, { from: 'rejected', to: 'rejected', role: 'cm', action: 'decline_reason', fields: { reject_reason: reason } });
+    }
     case 'branch': { // menejer «📍 Boshqa filialda bor»: filial nomi majburiy, so'rov yopiladi
       const name = text(body.branch, 100);
       if (!name) throw new HttpError(400, 'Qaysi filialda borligini yozing');
