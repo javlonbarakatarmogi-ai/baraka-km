@@ -612,18 +612,21 @@ async function managerWord(c, user, msg, did) {
   // «yo‘q, qolmagan», «tugagan», «mavjud emas»… — rad etish (sabab — butun matn; savol emas)
   const neg = !dec && !br && !t.includes('?')
     && /^(🚫\s*)?(yo['‘’`ʻʼ]?q|qolmagan|qolmadi|tugagan|tugadi|mavjud\s+emas|topilmadi|ishlab\s+chiqarilmaydi|chiqarilmaydi|kelmaydi|bo['‘’`ʻʼ]?lmaydi)(?=$|[\s:,.!\-—])/i.test(t);
+  // «F3 da bor», «Chilonzor filialida 2 dona bor» — kalit so'zsiz, javob (reply) qilinmagan filial yozuvi
+  const brFree = !dec && !br && !neg && !t.includes('?') && t.length <= 80
+    && (/(^|[\s(])F\s*-?\d{1,3}(?=$|[^\d])/i.test(t) || /filial/i.test(t));
   // «filial»: faqat qisqa javob (savol yoki uzun gap — oddiy yozishma)
-  if (!dec && !neg && (!br || t.includes('?') || (br[4] || '').length > 40)) return false;
+  if (!dec && !neg && !brFree && (!br || t.includes('?') || (br[4] || '').length > 40)) return false;
   const x = await one(c.db, 'SELECT id FROM requests WHERE tg_discussion_id = ? AND tg_thread_id = ?', did, root);
   const req = x && await getRequest(c.db, x.id);
   if (!req || req.manager_id !== user.id || req.status !== 'new') return false;
   const reply = (html) => send(c, did, html, { reply_to_message_id: msg.message_id });
-  if (neg && !req.accepted_at) return false; // qabul qilinmagan bo'lsa — oddiy yozishma
-  const rest = (neg ? t : (dec ? dec[3] : br[4]) || '').trim();
+  if ((neg || brFree) && !req.accepted_at) return false; // qabul qilinmagan bo'lsa — oddiy yozishma
+  const rest = (neg || brFree ? t : (dec ? dec[3] : br[4]) || '').trim();
   if (!rest) return reply(dec ? '🚫 Sababini ham yozing, masalan: <code>rad mahsulot yo‘q</code>' : '📍 Filial nomini ham yozing, masalan: <code>filial F3</code>').then(() => true);
   try {
     if (dec || neg) await requestAction(c, user, req.id, 'decline', { reason: rest.slice(0, 300) });
-    else await requestAction(c, user, req.id, 'branch', { branch: rest.slice(0, 100) });
+    else await requestAction(c, user, req.id, 'branch', { branch: rest.slice(0, 300) });
   } catch (err) {
     if (err instanceof HttpError) { await reply(`❌ ${esc(err.message)}`); return true; }
     throw err;

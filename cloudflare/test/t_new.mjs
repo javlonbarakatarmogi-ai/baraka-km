@@ -289,6 +289,17 @@ console.log('📍 Boshqa filialda bor: tugma izohdagi xabarni ochadi, javob — 
   check('sotuvchiga xabar', to(y, SELLER).some((c) => /F3 filialida 2 dona bor/.test(c.payload.text || '')), y);
   void y0;
 }
+console.log('Izohda menejer javob qilmasdan «F3 da bor» yozadi');
+{
+  const N = await acceptedInThread('Beko 5 kg test');
+  let y = await groupMsg(DISC, SELLER, 'F3 da bor', N.root);
+  check('sotuvchi yozsa — filialga o‘tmaydi', (await reqOf(N.id))?.status === 'new', y);
+  y = await groupMsg(DISC, CM, 'F3 da bormi?', N.root);
+  check('savol — filialga o‘tmaydi', (await reqOf(N.id))?.status === 'new', y);
+  y = await groupMsg(DISC, CM, 'F3 da bor', N.root);
+  const q = await reqOf(N.id);
+  check('menejer «F3 da bor» → «Boshqa filialda bor», izoh kartada', q?.status === 'branch' && q.other_branch === 'F3 da bor', q);
+}
 console.log('Izohda menejer «yo‘q qolmagan» (so‘zsiz rad etish)');
 {
   const N = await acceptedInThread('LG 10 kg test');
