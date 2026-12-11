@@ -8,12 +8,6 @@ const REFRESH_MS = 15000;
 const STAMP_MS = 3000; // o'zgarishni tekshirish oralig'i
 const SLOW_ANSWER_MIN = 30; // shundan uzoq javob — sariq bilan belgilanadi
 
-const PERIODS = [
-  { id: 'today', title: 'Bugun' },
-  { id: '7', title: '7 kun' },
-  { id: '30', title: '30 kun' },
-  { id: 'all', title: 'Hammasi' },
-];
 const SECTIONS = [
   { id: 'dashboard', title: 'Dashbord' },
   { id: 'board', title: 'Doska' },
@@ -25,7 +19,7 @@ const SECTIONS = [
 const A = {
   root: null,
   section: 'dashboard',
-  period: '30',
+  period: 'all', // davr tanlash olib tashlangan — doim barcha buyurtmalar
   filters: { manager: '', seller: '', status: '' },
   users: [],
   categories: [],
@@ -77,16 +71,14 @@ function show(section) {
   load();
 }
 
-// Davr tanlash (Bugun / 7 kun / ...) faqat Dashbord va So'rovlarda
+// «Yangilash» tugmasi — Dashbord, Doska va So'rovlarda
 function renderTools() {
   const el = document.getElementById('admin-tools');
   if (!['dashboard', 'board', 'requests'].includes(A.section)) { el.innerHTML = ''; return; }
   el.innerHTML = `
     <div class="toolbar">
-      <div class="seg">${PERIODS.map((p) => `<button class="${p.id === A.period ? 'on' : ''}" data-period="${p.id}">${p.title}</button>`).join('')}</div>
-      <button class="btn small light" id="reload">Yangilash</button>
+      <button class="btn small light" id="reload">↻ Yangilash</button>
     </div>`;
-  el.querySelectorAll('[data-period]').forEach((b) => b.addEventListener('click', () => { A.period = b.dataset.period; renderTools(); load(); }));
   document.getElementById('reload').addEventListener('click', () => load());
 }
 
@@ -144,7 +136,6 @@ function renderDashboard({ totals: t, managers, sellers, branches = [], categori
       ${t.other_branch ? tile('Boshqa filialda bor', t.other_branch, 'sotuvchi menejerdan so‘rab oladi') : ''}
       ${tile('Jarayonda', open, `${t.new} tasi narx kutmoqda · ${t.priced} tasi sotuvchi javobini`)}
       ${tile('O‘rtacha javob vaqti', duration(t.avg_answer_min), 'so‘rovdan narx berilguncha', 'time')}
-      ${tile('O‘rtacha yetkazish', duration(t.avg_deliver_min), '«Sotib olish»dan «Sotib olindi»gacha', 'time')}
     </div>
 
     <div class="panel">
@@ -156,7 +147,7 @@ function renderDashboard({ totals: t, managers, sellers, branches = [], categori
           <span><i class="seg-bad"></i>Rad etildi — <b>${t.rejected}</b> (${pct(t.rejected, t.total)}%)</span>
           ${t.other_branch ? `<span><i class="seg-branch"></i>Boshqa filialda bor — <b>${t.other_branch}</b> (${pct(t.other_branch, t.total)}%)</span>` : ''}
           <span><i class="seg-open"></i>Jarayonda — <b>${open}</b> (${pct(open, t.total)}%)</span>
-        </div>` : '<div class="hint">Bu davrda so‘rov yo‘q</div>'}
+        </div>` : '<div class="hint">Hozircha so‘rov yo‘q</div>'}
     </div>
 
     ${t.total ? breakdowns(t, categories, branches, sellers) : ''}
@@ -289,7 +280,7 @@ function donut(title, items, centerLabel, cls = '') {
       ${ring(title, items, total, centerLabel)}
       <ul class="donut-legend">${items.map((x) => `
         <li><i style="background:${x.color}"></i><span class="nm" title="${esc(x.name)}">${esc(x.name)}</span><b>${x.value}</b><span class="pc">${pct(x.value, total)}%</span></li>`).join('')}
-      </ul>` : '<div class="hint donut-empty">Bu davrda yo‘q</div>'}
+      </ul>` : '<div class="hint donut-empty">Hozircha yo‘q</div>'}
     </div>`;
 }
 
@@ -385,7 +376,7 @@ function breakdowns(t, categories, branches, sellers) {
       <h2>O‘rtacha javob vaqti — kategoriyalar kesimida</h2>
       <div class="hint">So‘rov yuborilgandan narx berilguncha. Eng sekinlari yuqorida.</div>
       ${timed.length ? barList(timed, (c) => c.avg_answer_min, (c) => duration(c.avg_answer_min),
-        (c) => (c.avg_deliver_min != null ? `yetkazish: ${duration(c.avg_deliver_min)}` : '')) : '<div class="hint">Bu davrda narx berilmagan</div>'}
+        (c) => (c.avg_deliver_min != null ? `yetkazish: ${duration(c.avg_deliver_min)}` : '')) : '<div class="hint">Hozircha narx berilmagan</div>'}
     </div>
 
     <div class="split">
@@ -399,7 +390,7 @@ function breakdowns(t, categories, branches, sellers) {
         <h2>Xodimlar kesimida</h2>
         <div class="hint">Sotuvchi maslahatchilar — murojaatlar soni</div>
         ${activeSellers.length ? barList(activeSellers, (s) => s.total, (s) => s.total,
-          (s) => `${esc(s.branch)} · sotib olindi ${s.bought} · rad ${s.rejected}`) : '<div class="hint">Bu davrda murojaat yo‘q</div>'}
+          (s) => `${esc(s.branch)} · sotib olindi ${s.bought} · rad ${s.rejected}`) : '<div class="hint">Hozircha murojaat yo‘q</div>'}
       </div>
     </div>`;
 }
@@ -470,7 +461,7 @@ function renderRequests(list) {
           <td>${r.decided_at ? `${r.status === 'rejected' ? 'Rad etdi' : r.status === 'branch' ? `Boshqa filialda (${esc(r.other_branch)})` : 'Sotib olishni so‘radi'}<br>${step(r.decided_at, r.decide_min)}` : '<span class="muted">—</span>'}</td>
           <td>${step(r.purchased_at, r.deliver_min)}</td>
           <td>${r.price != null ? `${money(r.price)}<br><span class="muted">${esc(r.partner)}</span>` : '<span class="muted">—</span>'}</td>
-        </tr>`).join('') : `<tr><td colspan="9" class="empty-cell">Bu davrda so‘rov yo‘q</td></tr>`}
+        </tr>`).join('') : `<tr><td colspan="9" class="empty-cell">Hozircha so‘rov yo‘q</td></tr>`}
       </tbody>
     </table></div></div>`;
 
