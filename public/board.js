@@ -12,7 +12,7 @@ export const COLUMNS = [
   // Sotuvchi «Sotib olish»ni bosgan, lekin menejer hali «Sotib olishda»ga o'tkazmagan karta — shu ustunda qoladi
   { id: 'priced', title: 'Narx berildi', hint: 'sotuvchi javobi kutilmoqda', color: '#1d4ed8', test: (r) => r.status === 'priced' || (r.status === 'buy' && !confirmed(r)) },
   { id: 'buy', title: 'Sotib olishda', hint: 'menejer tasdiqlagan, xarid', color: '#e5673b', test: (r) => r.status === 'buy' && confirmed(r) },
-  { id: 'rejected', title: 'Bekor bo‘lgan', hint: 'rad etilgan', color: 'var(--red)', test: (r) => r.status === 'rejected' },
+  { id: 'rejected', title: 'Rad etilgan', hint: 'rad etilgan', color: 'var(--red)', test: (r) => r.status === 'rejected' },
   { id: 'branch', title: 'Boshqa filialda bor', hint: 'sotuvchi menejerdan so‘rab oladi', color: '#7c3aed', test: (r) => r.status === 'branch' },
 ];
 const COLUMN_LIMIT = 30; // har ustunda birinchi 30 ta, qolgani «Yana» tugmasida
@@ -76,7 +76,7 @@ function cardTime(r, col) {
   if (!B.showTimes) {
     return {
       new: '<span class="wait">⏳ qabul kutilmoqda</span>', accepted: '✋ menejer ko‘rib chiqyapti', priced: '💵 narx berildi',
-      buy: confirmed(r) ? '✅ tasdiqlandi, xarid' : '🛒 tasdiq kutilmoqda', rejected: '🚫 bekor qilindi', branch: '📍 boshqa filialda bor',
+      buy: confirmed(r) ? '✅ tasdiqlandi, xarid' : '🛒 tasdiq kutilmoqda', rejected: '🚫 rad etildi', branch: '📍 boshqa filialda bor',
     }[col];
   }
   const since = (at) => (at ? duration((Date.now() - Date.parse(at.replace(' ', 'T') + '+05:00')) / 60000) : '—');
@@ -239,7 +239,7 @@ function startMove(r, to) {
   ask(r, moves[0][0]);
 }
 
-// Admin «Bekor bo‘lgan»ga sursa: menejer rad etdimi yoki mijoz otkaz qildimi
+// Admin «Rad etilgan»ga sursa: menejer rad etdimi yoki mijoz otkaz qildimi
 function chooseRejectKind(r) {
   const m = modal('Kim bekor qildi?', `${head(r)}
     <div class="kmodal-choices">

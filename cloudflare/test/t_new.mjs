@@ -243,6 +243,16 @@ check('«rad» sababsiz — sabab so‘raladi', has(r, /Sababini ham yozing/), r
 r = await groupMsg(DISC, CM, 'Rad: mahsulot ishlab chiqarilmaydi', B2.root);
 check('«rad <sabab>» → rad etildi, sabab izohda', to(r, DISC).some((c) => /rad etdi/.test(c.payload.text || '') && /ishlab chiqarilmaydi/.test(c.payload.text)), r);
 
+console.log('Izohda menejer «yo‘q qolmagan» (so‘zsiz rad etish)');
+{
+  const N = await acceptedInThread('LG 10 kg test');
+  let y = await groupMsg(DISC, CM, 'yo‘q mi hali?', N.root);
+  check('savol («yo‘q …?») rad emas', !to(y, DISC).length, y);
+  y = await groupMsg(DISC, SELLER, 'yo‘q qolmagan', N.root);
+  check('sotuvchi yozsa — rad emas', !calls(y, 'editMessageText').some((c) => /Rad etildi/.test(c.payload.text)), y);
+  y = await groupMsg(DISC, CM, "yo'q qolmagan", N.root);
+  check('menejer «yo‘q qolmagan» → rad etildi, sabab — o‘sha matn', calls(y, 'editMessageText').some((c) => /Rad etildi/.test(c.payload.text) && /yo'q qolmagan/.test(c.payload.text)), y);
+}
 console.log('Sotuvchi kanal postidagi «Sotib olish»ni bosadi (izohdagi tugma ko‘rinmasa)');
 {
   const P = await acceptedInThread('Artel 9D test');
