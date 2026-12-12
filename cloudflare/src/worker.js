@@ -71,6 +71,8 @@ const STATUS_TEXT = {
   branch: 'Boshqa filialda bor',
 };
 const ROLES = ['seller', 'cm', 'admin'];
+// Sotuvchi maslahatchi bilan bir xil huquqli lavozimlar (role = 'seller', users.position)
+export const POSITIONS = { contract: 'Shartnoma rasmiylashtiruvchi', agent: 'Sotuv agenti', call: 'Call operatori', branch_call: 'Filial call operatori' };
 
 // Ikki vaqt orasidagi farq daqiqalarda (SQL ichida)
 const MIN = (a, b) => `ROUND((julianday(${b}) - julianday(${a})) * 1440, 1)`;
@@ -97,7 +99,7 @@ function forUser(req, user) {
   for (const f of TIME_FIELDS) delete copy[f];
   return copy;
 }
-const publicUser = (u) => u && { id: u.id, name: u.name, role: u.role, branch: u.branch };
+const publicUser = (u) => u && { id: u.id, name: u.name, role: u.role, position: u.position || null, branch: u.branch };
 const getRequest = (db, id) => one(db, `${REQUEST_SELECT} WHERE r.id = ?`, Number(id));
 
 // ---------- Bildirishnomalar ----------
@@ -258,7 +260,11 @@ async function login(c, body) {
 // ---------- Admin: xodimlar ----------
 async function validateUser(db, body, existing) {
   const name = text(body.name, 200);
-  const role = body.role ?? existing?.role;
+  // Rol tanlovida lavozim kelsa (masalan 'agent') — huquq sotuvchiniki, lavozim alohida saqlanadi
+  const picked = body.role ?? existing?.role;
+  const isPos = Object.hasOwn(POSITIONS, picked);
+  const role = isPos ? 'seller' : picked;
+  const position = isPos ? picked : null;
   const branch = text(body.branch ?? existing?.branch ?? '', 100) || null;
   const loginName = text(body.login ?? existing?.login ?? '', 100).toLowerCase();
   if (!name) throw new HttpError(400, 'Ism-familiyani yozing');
@@ -267,7 +273,7 @@ async function validateUser(db, body, existing) {
   if (!/^[a-z0-9._-]{3,40}$/.test(loginName)) throw new HttpError(400, 'Login: kamida 3 ta lotin harf yoki raqam (bo‘sh joysiz)');
   const clash = await one(db, 'SELECT id FROM users WHERE login = ? AND id != ?', loginName, existing?.id ?? -1);
   if (clash) throw new HttpError(409, `«${loginName}» logini band. Boshqasini tanlang`);
-  return { name, role, branch: role === 'seller' ? branch : null, login: loginName };
+  return { name, role, position, branch: role === 'seller' ? branch : null, login: loginName };
 }
 
 function checkPasswordRules(p) {
@@ -282,7 +288,7 @@ async function assertNoCategories(db, userId) {
 }
 
 const adminUsers = (db) => all(db, `
-  SELECT u.id, u.name, u.role, u.branch, u.login, u.active, (u.pass_hash IS NOT NULL) AS has_password,
+  SELECT u.id, u.name, u.role, u.position, u.branch, u.login, u.active, (u.pass_hash IS NOT NULL) AS has_password,
          (SELECT COUNT(*) FROM categories c WHERE c.manager_id = u.id) AS categories
   FROM users u ORDER BY CASE u.role WHEN 'admin' THEN 0 WHEN 'cm' THEN 1 ELSE 2 END, u.branch, u.name`);
 
@@ -462,12 +468,13 @@ async function api(c, method, path, body, user, query) {
       const target = await one(db, 'SELECT * FROM users WHERE id = ?', Number(m[1]));
       if (!target) throw new HttpError(404, 'Xodim topilmadi');
 
-      const u = await validateUser(db, { ...target, ...body }, target);
+      // rol berilmasa — avvalgi lavozim (agent, call operatori…) saqlanadi
+      const u = await validateUser(db, { ...target, ...body, role: body.role ?? ((target.role === 'seller' && target.position) || target.role) }, target);
       const active = body.active === undefined ? target.active : (body.active ? 1 : 0);
       if (target.id === user.id && (u.role !== 'admin' || !active)) throw new HttpError(409, 'O‘zingizni admin rolidan chiqara olmaysiz');
       if (target.role === 'cm' && (u.role !== 'cm' || !active)) await assertNoCategories(db, target.id);
-      await run(db, 'UPDATE users SET name = ?, role = ?, branch = ?, login = ?, active = ? WHERE id = ?',
-        u.name, u.role, u.branch, u.login, active, target.id);
+      await run(db, 'UPDATE users SET name = ?, role = ?, position = ?, branch = ?, login = ?, active = ? WHERE id = ?',
+        u.name, u.role, u.position, u.branch, u.login, active, target.id);
       if (!active) {
         await db.batch([
           db.prepare('DELETE FROM sessions WHERE user_id = ?').bind(target.id),
@@ -580,8 +587,8 @@ export async function createUser(c, body) {
   const db = c.db;
   const u = await validateUser(db, { ...body, login: text(body.login, 100) || await makeLogin(db, text(body.name, 200) || 'xodim') });
   const password = body.password ? checkPasswordRules(String(body.password)) : generatePassword();
-  const r = await run(db, 'INSERT INTO users (name, role, branch, login, pass_hash) VALUES (?, ?, ?, ?, ?)',
-    u.name, u.role, u.branch, u.login, await hashPassword(password));
+  const r = await run(db, 'INSERT INTO users (name, role, position, branch, login, pass_hash) VALUES (?, ?, ?, ?, ?, ?)',
+    u.name, u.role, u.position, u.branch, u.login, await hashPassword(password));
   return { user: (await adminUsers(db)).find((x) => x.id === r.meta.last_row_id), password };
 }
 

@@ -1,7 +1,7 @@
 // Bosh admin paneli: Dashbord, So'rovlar (vaqtlar bilan), Xodimlar, Kategoriyalar.
 // Vaqt ma'lumotlari faqat shu yerda ko'rinadi.
 
-import { call, esc, money, toast, duration, dateTime, STATUS, ROLE_TEXT } from './lib.js';
+import { call, esc, money, toast, duration, dateTime, STATUS, ROLE_TEXT, ROLE_CHOICES, roleText } from './lib.js';
 import { renderBoard as drawBoard, boardBusy } from './board.js';
 
 const REFRESH_MS = 15000;
@@ -15,6 +15,9 @@ const SECTIONS = [
   { id: 'users', title: 'Xodimlar' },
   { id: 'categories', title: 'Kategoriyalar' },
 ];
+
+// Sotuvchi va unga teng lavozimlar — filial kerak
+const isSellerLike = (r) => !['cm', 'admin'].includes(r);
 
 const A = {
   root: null,
@@ -474,12 +477,12 @@ function renderRequests(list) {
 
 // ---------- Xodimlar ----------
 function userForm(u = {}) {
-  const role = u.role || 'seller';
+  const role = (u.role === 'seller' && u.position) || u.role || 'seller'; // lavozim bo'lsa — shu tanlangan
   return `
     <div class="row3">
       <div><label>Ism-familiya *</label><input name="name" required maxlength="200" value="${esc(u.name)}"></div>
-      <div><label>Roli *</label><select name="role">${Object.entries(ROLE_TEXT).map(([v, t]) => `<option value="${v}" ${v === role ? 'selected' : ''}>${t}</option>`).join('')}</select></div>
-      <div class="branch-field" ${role === 'seller' ? '' : 'hidden'}><label>Filial *</label><input name="branch" maxlength="100" value="${esc(u.branch)}" placeholder="F1" list="branches"></div>
+      <div><label>Roli *</label><select name="role">${Object.entries(ROLE_CHOICES).map(([v, t]) => `<option value="${v}" ${v === role ? 'selected' : ''}>${t}</option>`).join('')}</select></div>
+      <div class="branch-field" ${isSellerLike(role) ? '' : 'hidden'}><label>Filial *</label><input name="branch" maxlength="100" value="${esc(u.branch)}" placeholder="F1" list="branches"></div>
       <div><label>Login${u.id ? ' *' : ''}</label><input name="login" maxlength="40" value="${esc(u.login)}" placeholder="${u.id ? '' : 'bo‘sh qolsa familiyadan yasaladi'}" autocapitalize="none" spellcheck="false"></div>
       ${u.id ? '' : '<div><label>Parol</label><input name="password" maxlength="100" placeholder="bo‘sh qolsa avtomatik beriladi" autocomplete="new-password"></div>'}
     </div>`;
@@ -495,7 +498,7 @@ function renderUsers() {
     return `
       <tr class="${u.active ? '' : 'inactive'}">
         <td><b>${esc(u.name)}</b></td>
-        <td>${ROLE_TEXT[u.role]}${u.role === 'cm' ? ` <span class="muted">· ${u.categories} ta kategoriya</span>` : ''}</td>
+        <td>${roleText(u)}${u.role === 'cm' ? ` <span class="muted">· ${u.categories} ta kategoriya</span>` : ''}</td>
         <td>${esc(u.branch || '—')}</td>
         <td><code>${esc(u.login)}</code></td>
         <td>${u.has_password ? '<span class="pill ok">bor</span>' : '<span class="pill warn">berilmagan</span>'}</td>
@@ -524,7 +527,7 @@ function renderUsers() {
 
   // Rol "sotuvchi" bo'lsa — filial maydoni ko'rinadi
   body().querySelectorAll('select[name=role]').forEach((s) => s.addEventListener('change', () => {
-    s.closest('form').querySelector('.branch-field').hidden = s.value !== 'seller';
+    s.closest('form').querySelector('.branch-field').hidden = !isSellerLike(s.value);
   }));
 
   document.getElementById('new-user').addEventListener('submit', async (e) => {

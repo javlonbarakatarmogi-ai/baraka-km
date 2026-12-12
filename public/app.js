@@ -2,7 +2,7 @@
 // Admin paneli alohida faylda: admin.js
 // Sotuvchi va menejer ekranida vaqt ko'rsatilmaydi (server ham yubormaydi) — vaqt faqat adminda.
 
-import { call, esc, money, toast, session, setUnauthorizedHandler, STATUS, ROLE_TEXT } from './lib.js';
+import { call, esc, money, toast, session, setUnauthorizedHandler, STATUS, ROLE_TEXT, roleText } from './lib.js';
 import { renderAdmin, stopAdmin } from './admin.js';
 import { renderBoard, boardBusy } from './board.js';
 import {
@@ -105,7 +105,7 @@ async function startSession(user) {
   state.lastNotifId = null;
   $who.innerHTML = `
     <span id="notify-controls" class="notify-controls"></span>
-    <div><b>${esc(user.name)}</b><br><small>${ROLE_TEXT[user.role]}${user.branch ? ' · ' + esc(user.branch) : ''}</small></div>
+    <div><b>${esc(user.name)}</b><br><small>${roleText(user)}${user.branch ? ' · ' + esc(user.branch) : ''}</small></div>
     <button class="btn ghost" id="logout">Chiqish</button>`;
   document.getElementById('logout').addEventListener('click', logout);
   renderNotifyControls();

@@ -553,4 +553,24 @@ check('qayta tasdiqlab bo‘lmaydi (allaqachon tasdiqlangan)', a.status === 409,
 check('belgi yana o‘zgardi', (await api('/api/stamp', { token: ts })).data.v > st1);
 check('belgi kirmasdan berilmaydi', (await api('/api/stamp')).status === 401);
 
+console.log('Yangi lavozimlar (sotuvchi huquqi bilan)');
+{
+  let u = await api('/api/admin/users', { method: 'POST', token: ta, body: { name: 'Agent Test', role: 'agent', branch: 'F2', login: 'agent1', password: 'parol123' } });
+  check('«Sotuv agenti» qo‘shildi: role seller, lavozim agent, filial bor', u.status === 200 && u.data.user.role === 'seller' && u.data.user.position === 'agent' && u.data.user.branch === 'F2', u);
+  const bad = await api('/api/admin/users', { method: 'POST', token: ta, body: { name: 'Call Test', role: 'call' } });
+  check('lavozimga ham filial majburiy', bad.status === 400, bad);
+  const tAg = await token('agent1');
+  const me = await api('/api/me', { token: tAg });
+  check('/api/me: lavozim ko‘rinadi', me.data.role === 'seller' && me.data.position === 'agent', me);
+  const q = await api('/api/requests', { method: 'POST', token: tAg, body: { categoryId: 2, model: 'Agent so‘rovi' } });
+  check('agent sotuvchi kabi so‘rov yubora oladi', q.status === 200 && q.data.id > 0, q);
+  const id = u.data.user.id;
+  u = await api(`/api/admin/users/${id}`, { method: 'POST', token: ta, body: { name: 'Agent Test' } });
+  check('tahrirda rol berilmasa — lavozim saqlanadi', u.data.position === 'agent', u);
+  u = await api(`/api/admin/users/${id}`, { method: 'POST', token: ta, body: { role: 'branch_call' } });
+  check('lavozimni «Filial call operatori»ga o‘zgartirish', u.data.position === 'branch_call' && u.data.role === 'seller', u);
+  u = await api(`/api/admin/users/${id}`, { method: 'POST', token: ta, body: { role: 'seller' } });
+  check('oddiy sotuvchi maslahatchiga qaytarish — lavozim bo‘sh', u.data.position === null && u.data.role === 'seller', u);
+}
+
 done();

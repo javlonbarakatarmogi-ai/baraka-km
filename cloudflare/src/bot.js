@@ -15,7 +15,7 @@
 // POST /api/admin/telegram/setup ni chaqiradi (webhook va buyruqlar menyusi o'rnatiladi).
 
 import {
-  HttpError, all, one, run, text, getRequest, forUser, stats, adminRequests, adminUsers, myRequests,
+  HttpError, all, one, run, text, getRequest, forUser, POSITIONS, stats, adminRequests, adminUsers, myRequests,
   STATUS_TEXT, fmtMoney, verifyCredentials, createRequest, requestAction, createUser, setUserPassword, saveCategory,
   similarAnswers,
 } from './worker.js';
@@ -80,7 +80,9 @@ const LISTS = {
   seller: { '📩 Javob keldi': ['priced'], '⏳ Kutilmoqda': ['new', 'buy'], '🗂 Arxiv': ['done', 'rejected', 'branch'] },
   cm: { '💰 Narx berish kerak': ['new'], '🛒 Sotib olish kerak': ['buy'], '⏳ Sotuvchi javobi': ['priced'], '🗂 Arxiv': ['done', 'rejected', 'branch'] },
 };
-const ROLE_TEXT = { seller: 'Sotuvchi maslahatchi', cm: 'Kategoriya menejeri', admin: 'Bosh admin' };
+const ROLE_TEXT_BASE = { seller: 'Sotuvchi maslahatchi', cm: 'Kategoriya menejeri', admin: 'Bosh admin' };
+// roleText(u) o'rniga roleText(u): lavozim (agent, call operatori…) bo'lsa — shu nom
+const roleText = (u) => (u.role === 'seller' && POSITIONS[u.position]) || ROLE_TEXT_BASE[u.role] || u.role;
 const keyboard = (role) => ({ reply_markup: { keyboard: MENU[role], resize_keyboard: true, is_persistent: true } });
 const ALL_MENU_BUTTONS = new Set(Object.values(MENU).flat(2));
 
@@ -473,7 +475,7 @@ export async function handleTelegram(c) {
 }
 
 async function showMenu(c, chatId, user, intro) {
-  await send(c, chatId, intro || `Asosiy menyu · ${esc(user.name)} (${ROLE_TEXT[user.role]})`, keyboard(user.role));
+  await send(c, chatId, intro || `Asosiy menyu · ${esc(user.name)} (${roleText(user)})`, keyboard(user.role));
 }
 
 // Muhokama guruhidagi xabarlar:
@@ -864,7 +866,7 @@ async function onMessage(c, msg) {
         await run(db, `INSERT INTO tg_links (chat_id, user_id) VALUES (?, ?)
                        ON CONFLICT(chat_id) DO UPDATE SET user_id = excluded.user_id`, chatId, u.id);
         await clearState(db, chatId);
-        return showMenu(c, chatId, u, `✅ Xush kelibsiz, <b>${esc(u.name)}</b>!\nRol: ${ROLE_TEXT[u.role]}${u.branch ? ` · ${esc(u.branch)}` : ''}\n\nBildirishnomalar endi shu yerga ham keladi.`);
+        return showMenu(c, chatId, u, `✅ Xush kelibsiz, <b>${esc(u.name)}</b>!\nRol: ${roleText(u)}${u.branch ? ` · ${esc(u.branch)}` : ''}\n\nBildirishnomalar endi shu yerga ham keladi.`);
       } catch (err) {
         await setState(db, chatId, 'login_name');
         return send(c, chatId, `❌ ${esc(err.message)}\n\nQaytadan loginni yozing.`);
@@ -1193,7 +1195,7 @@ async function sendStaff(c, chatId) {
   const lines = ['👥 <b>Xodimlar</b> (🔑 — paroli bor, ✈️ — Telegramga ulangan, 🚫 — faol emas)'];
   const rows = [];
   for (const u of users) {
-    lines.push(`${u.active ? '' : '🚫 '}<b>${esc(u.name.split(' ').slice(0, 2).join(' '))}</b> — ${ROLE_TEXT[u.role]}${u.branch ? ` ${esc(u.branch)}` : ''} · <code>${esc(u.login)}</code> ${u.has_password ? '🔑' : ''}${linked.has(u.id) ? '✈️' : ''}`);
+    lines.push(`${u.active ? '' : '🚫 '}<b>${esc(u.name.split(' ').slice(0, 2).join(' '))}</b> — ${roleText(u)}${u.branch ? ` ${esc(u.branch)}` : ''} · <code>${esc(u.login)}</code> ${u.has_password ? '🔑' : ''}${linked.has(u.id) ? '✈️' : ''}`);
     if (u.active && u.role !== 'admin') rows.push([btn(`🔑 Parol: ${u.name.split(' ').slice(0, 2).join(' ')}`.slice(0, 60), `pw:${u.id}`)]);
   }
   rows.push([btn('➕ Xodim qo‘shish', 'add')]);
@@ -1205,7 +1207,7 @@ async function finishAddUser(c, chatId, data) {
   await clearState(c.db, chatId);
   try {
     const { user: u, password } = await createUser(c, data);
-    return send(c, chatId, `✅ Xodim qo‘shildi: <b>${esc(u.name)}</b> (${ROLE_TEXT[u.role]}${u.branch ? `, ${esc(u.branch)}` : ''})\nLogin: <code>${esc(u.login)}</code>\nParol: <code>${esc(password)}</code>\n\nParol faqat hozir ko‘rsatiladi — xodimga yetkazing.`);
+    return send(c, chatId, `✅ Xodim qo‘shildi: <b>${esc(u.name)}</b> (${roleText(u)}${u.branch ? `, ${esc(u.branch)}` : ''})\nLogin: <code>${esc(u.login)}</code>\nParol: <code>${esc(password)}</code>\n\nParol faqat hozir ko‘rsatiladi — xodimga yetkazing.`);
   } catch (err) {
     return send(c, chatId, `❌ ${esc(err.message)}`);
   }
