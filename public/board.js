@@ -55,21 +55,34 @@ let busy = false; // surish yoki oyna ochiq — avtomatik yangilanish doskani qa
 export const boardBusy = () => busy;
 
 // opts: { role, showTimes, ui: { open: Set, more: Set }, reload: async () => {} }
-const FUNNEL = '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 4h18l-7 8.5V19l-4 2v-8.5L3 4z"/></svg>';
+const svg = (d) => `<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
+const ICON_DATE = svg('<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M16 3v4M8 3v4M3 10h18"/>'); // kalendar
+const ICON_BRANCH = svg('<path d="M3 21h18M5 21V8l7-5 7 5v13"/><path d="M9 21v-6h6v6"/>'); // bino (filial)
 const dmy = (d) => d.split('-').reverse().join('.');
+const dayOf = (r) => (r.created_day || r.created_at || '').slice(0, 10);
 
-// opts.hint — doska ustidagi izoh (chapda); o'ngda: sana filtri va «Yangilash»
+// opts.hint — doska ustidagi izoh (chapda); o'ngda: sana va filial filtrlari, «Yangilash»
 export function renderBoard(el, list, opts) {
   B = { el, list, ...opts };
   const date = opts.ui.date || ''; // tanlangan sana (YYYY-MM-DD): shu kuni tushgan buyurtmalar
-  const shown = date ? list.filter((r) => (r.created_day || r.created_at || '').slice(0, 10) === date) : list;
+  const branch = opts.ui.branch || ''; // tanlangan filial (F1, F3…)
+  const branches = [...new Set(list.map((r) => r.branch).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'uz', { numeric: true }));
+  const showBranch = opts.role !== 'seller'; // sotuvchi faqat o'z filialini ko'radi — unga kerak emas
+  const shown = list.filter((r) => (!date || dayOf(r) === date) && (!branch || r.branch === branch));
+  const chip = (icon, label, clear) => `<span class="kdate-chip">${icon}<span>${label}</span><button type="button" ${clear} title="Filtrni olib tashlash">✕</button></span>`;
   el.innerHTML = `
   <div class="kbar">
     <div class="hint">${opts.hint || ''}</div>
     <div class="kbar-tools">
-      ${date ? `<span class="kdate-chip">📅 ${dmy(date)} · ${shown.length} ta<button type="button" data-kdate-clear title="Filtrni olib tashlash">✕</button></span>` : ''}
-      <span class="kfilter-wrap"><button type="button" class="btn small light kfilter ${date ? 'on' : ''}" data-kfilter title="Buyurtma tushgan sana bo‘yicha filtr" aria-label="Sana bo‘yicha filtr">${FUNNEL}</button>
+      ${date ? chip(ICON_DATE, dmy(date), 'data-kdate-clear') : ''}
+      ${branch ? chip(ICON_BRANCH, esc(branch), 'data-kbranch-clear') : ''}
+      ${date || branch ? `<span class="kfound">${shown.length} ta</span>` : ''}
+      <span class="kfilter-wrap"><button type="button" class="btn small light kfilter ${date ? 'on' : ''}" data-kfilter title="Buyurtma tushgan sana bo‘yicha filtr" aria-label="Sana bo‘yicha filtr">${ICON_DATE}<span>Sana</span></button>
         <input type="date" data-kdate value="${date}" tabindex="-1" aria-label="Buyurtma tushgan sana"></span>
+      ${showBranch ? `<span class="kfilter-wrap"><button type="button" class="btn small light kfilter ${branch ? 'on' : ''}" tabindex="-1" aria-hidden="true">${ICON_BRANCH}<span>Filial</span></button>
+        <select class="kbranch-select" data-kbranch title="Filial bo‘yicha filtr" aria-label="Filial bo‘yicha filtr">
+          <option value="">Barcha filiallar</option>${branches.map((b) => `<option value="${esc(b)}" ${b === branch ? 'selected' : ''}>${esc(b)}</option>`).join('')}
+        </select></span>` : ''}
       <button type="button" class="btn small light" data-kreload>↻ Yangilash</button>
     </div>
   </div>
@@ -148,6 +161,8 @@ function bind() {
   });
   di.addEventListener('change', () => { B.ui.date = di.value; renderBoard(B.el, B.list, B); });
   el.querySelector('[data-kdate-clear]')?.addEventListener('click', () => { B.ui.date = ''; renderBoard(B.el, B.list, B); });
+  el.querySelector('[data-kbranch]')?.addEventListener('change', (e) => { B.ui.branch = e.target.value; renderBoard(B.el, B.list, B); });
+  el.querySelector('[data-kbranch-clear]')?.addEventListener('click', () => { B.ui.branch = ''; renderBoard(B.el, B.list, B); });
   el.querySelector('[data-kreload]').addEventListener('click', async (e) => {
     const b = e.currentTarget; b.disabled = true;
     try { await B.reload?.(); } finally { b.disabled = false; }
