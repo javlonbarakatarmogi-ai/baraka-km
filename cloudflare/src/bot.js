@@ -80,7 +80,7 @@ const LISTS = {
   seller: { '📩 Javob keldi': ['priced'], '⏳ Kutilmoqda': ['new', 'buy'], '🗂 Arxiv': ['done', 'rejected', 'branch'] },
   cm: { '💰 Narx berish kerak': ['new'], '🛒 Sotib olish kerak': ['buy'], '⏳ Sotuvchi javobi': ['priced'], '🗂 Arxiv': ['done', 'rejected', 'branch'] },
 };
-const ROLE_TEXT_BASE = { seller: 'Xodim', cm: 'Kategoriya menejeri', admin: 'Bosh admin' };
+const ROLE_TEXT_BASE = { seller: 'Sotuv maslahatchi', cm: 'Kategoriya menejeri', admin: 'Bosh admin' };
 // roleText(u) o'rniga roleText(u): lavozim (agent, call operatori…) bo'lsa — shu nom
 const roleText = (u) => (u.role === 'seller' && POSITIONS[u.position]) || ROLE_TEXT_BASE[u.role] || u.role;
 const keyboard = (role) => ({ reply_markup: { keyboard: MENU[role], resize_keyboard: true, is_persistent: true } });
