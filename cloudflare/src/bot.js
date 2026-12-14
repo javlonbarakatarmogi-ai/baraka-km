@@ -80,7 +80,7 @@ const LISTS = {
   seller: { '📩 Javob keldi': ['priced'], '⏳ Kutilmoqda': ['new', 'buy'], '🗂 Arxiv': ['done', 'rejected', 'branch'] },
   cm: { '💰 Narx berish kerak': ['new'], '🛒 Sotib olish kerak': ['buy'], '⏳ Sotuvchi javobi': ['priced'], '🗂 Arxiv': ['done', 'rejected', 'branch'] },
 };
-const ROLE_TEXT_BASE = { seller: 'Sotuvchi maslahatchi', cm: 'Kategoriya menejeri', admin: 'Bosh admin' };
+const ROLE_TEXT_BASE = { seller: 'Xodim', cm: 'Kategoriya menejeri', admin: 'Bosh admin' };
 // roleText(u) o'rniga roleText(u): lavozim (agent, call operatori…) bo'lsa — shu nom
 const roleText = (u) => (u.role === 'seller' && POSITIONS[u.position]) || ROLE_TEXT_BASE[u.role] || u.role;
 const keyboard = (role) => ({ reply_markup: { keyboard: MENU[role], resize_keyboard: true, is_persistent: true } });
@@ -244,7 +244,7 @@ async function statusComment(c, r, action) {
       + '🚫 <b>Rad etish</b> — «Rad etish» tugmasi ochgan xabarga javob qilib sababini yozing yoki: <code>rad mahsulot yo‘q</code>\n'
       + '📍 <b>Boshqa filialda bor</b> — tugma ochgan xabarga javob qilib yozing yoki: <code>filial F3</code>'];
     case 'branch': return [`📍 Boshqa filialda bor: <b>${esc(r.other_branch)}</b>. ${await sel()}, ${esc(r.manager_name)}dan so‘rab oling. So‘rov yopildi.`];
-    case 'priced': return [`💵 ${await sel()}, narx keldi:\n\n${card(view(r, SELLER_VIEW), SELLER_VIEW)}\n\n👇 <b>Sotuvchi maslahatchi tanlaydi</b> (${esc(r.seller_name)}). Menejer bu tugmalarni bosa olmaydi.\nTugmalar kanaldagi postning tagida ham bor. Yoki shu izohga yozing: <b>olamiz</b> yoki <b>otkaz</b> va sababi.`, sellerThreadButtons(r)];
+    case 'priced': return [`💵 ${await sel()}, narx keldi:\n\n${card(view(r, SELLER_VIEW), SELLER_VIEW)}\n\n👇 <b>So‘rov yuborgan xodim tanlaydi</b> (${esc(r.seller_name)}). Menejer bu tugmalarni bosa olmaydi.\nTugmalar kanaldagi postning tagida ham bor. Yoki shu izohga yozing: <b>olamiz</b> yoki <b>otkaz</b> va sababi.`, sellerThreadButtons(r)];
     case 'buy': return [`🛒 ${esc(r.seller_name)} sotib olishni so‘radi. ${await mgr()}, tasdiqlang (yoki saytdagi Doskada kartani «Sotib olishda»ga o‘tkazing):`, [[buyButton(r)]]];
     case 'confirmed': return [`✅ ${esc(r.manager_name)} tasdiqladi — mahsulot <b>sotib olish jarayonida</b>. ${await sel()}`];
     case 'buy_auto': return [`🛒 ${esc(r.seller_name)} sotib olishni tanladi — <b>avtomatik tasdiqlandi</b>, mahsulot sotib olish jarayonida.\n${await mgr()}, buyurtma bering. Filial: <b>${esc(r.branch)}</b>`];

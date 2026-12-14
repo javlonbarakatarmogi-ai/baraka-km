@@ -72,7 +72,7 @@ const STATUS_TEXT = {
 };
 const ROLES = ['seller', 'cm', 'admin'];
 // Sotuvchi maslahatchi bilan bir xil huquqli lavozimlar (role = 'seller', users.position)
-export const POSITIONS = { contract: 'Shartnoma rasmiylashtiruvchi', agent: 'Sotuv agenti', call: 'Call operatori', branch_call: 'Filial call operatori' };
+export const POSITIONS = { contract: 'Shartnoma rasmiylashtiruvchi', agent: 'Sotuv agenti', call: 'Call operatori', branch_call: 'Filial call operatori', supervisor: 'Supervayzer' };
 
 // Ikki vaqt orasidagi farq daqiqalarda (SQL ichida)
 const MIN = (a, b) => `ROUND((julianday(${b}) - julianday(${a})) * 1440, 1)`;

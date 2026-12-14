@@ -93,7 +93,7 @@ check('muddat so‘raldi', to(r, DISC).some((c) => /qancha vaqtda/.test(c.payloa
 r = await groupMsg(DISC, CM, '3 kunda keladi'); // guruhning o'zida, zanjirsiz yozilsa ham qabul qilinadi
 const priceMsg = to(r, DISC).find((c) => /narx keldi/.test(c.payload.text || ''));
 check('izohda to‘liq ma’lumot + sotuvchining 3 tugmasi', !!priceMsg && /5 400 000/.test(priceMsg.payload.text) && /3 kunda/.test(priceMsg.payload.text)
-  && /tg:\/\/user\?id=4004/.test(priceMsg.payload.text) && /Sotuvchi maslahatchi tanlaydi/.test(priceMsg.payload.text)
+  && /tg:\/\/user\?id=4004/.test(priceMsg.payload.text) && /So‘rov yuborgan xodim tanlaydi/.test(priceMsg.payload.text)
   && buttons([priceMsg]).join() === 'b:1,r:1,wm:1' && !JSON.stringify(priceMsg).includes('Qoniqmadim'), r);
 check('sotuvchiga botda kartochka/tugma yo‘q (faqat kanalga qo‘shilish havolasi)', !to(r, SELLER).some((c) => /5 400 000/.test(c.payload.text || '') || buttons([c]).some(Boolean)), r);
 check('menejerga botda hech narsa yo‘q', !to(r, CM).length, r);
@@ -569,6 +569,8 @@ console.log('Yangi lavozimlar (sotuvchi huquqi bilan)');
   check('tahrirda rol berilmasa — lavozim saqlanadi', u.data.position === 'agent', u);
   u = await api(`/api/admin/users/${id}`, { method: 'POST', token: ta, body: { role: 'branch_call' } });
   check('lavozimni «Filial call operatori»ga o‘zgartirish', u.data.position === 'branch_call' && u.data.role === 'seller', u);
+  u = await api(`/api/admin/users/${id}`, { method: 'POST', token: ta, body: { role: 'supervisor' } });
+  check('«Supervayzer» — sotuvchi huquqi bilan', u.data.position === 'supervisor' && u.data.role === 'seller', u);
   u = await api(`/api/admin/users/${id}`, { method: 'POST', token: ta, body: { role: 'seller' } });
   check('oddiy sotuvchi maslahatchiga qaytarish — lavozim bo‘sh', u.data.position === null && u.data.role === 'seller', u);
 }
