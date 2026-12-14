@@ -475,7 +475,7 @@ export async function handleTelegram(c) {
 }
 
 async function showMenu(c, chatId, user, intro) {
-  await send(c, chatId, intro || `Asosiy menyu · ${esc(user.name)} (${roleText(user)})`, keyboard(user.role));
+  await send(c, chatId, intro || `Asosiy menyu · ${esc(user.name)}`, keyboard(user.role));
 }
 
 // Muhokama guruhidagi xabarlar:
@@ -866,7 +866,7 @@ async function onMessage(c, msg) {
         await run(db, `INSERT INTO tg_links (chat_id, user_id) VALUES (?, ?)
                        ON CONFLICT(chat_id) DO UPDATE SET user_id = excluded.user_id`, chatId, u.id);
         await clearState(db, chatId);
-        return showMenu(c, chatId, u, `✅ Xush kelibsiz, <b>${esc(u.name)}</b>!\nRol: ${roleText(u)}${u.branch ? ` · ${esc(u.branch)}` : ''}\n\nBildirishnomalar endi shu yerga ham keladi.`);
+        return showMenu(c, chatId, u, `✅ Xush kelibsiz, <b>${esc(u.name)}</b>!\n\nBildirishnomalar endi shu yerga ham keladi.`);
       } catch (err) {
         await setState(db, chatId, 'login_name');
         return send(c, chatId, `❌ ${esc(err.message)}\n\nQaytadan loginni yozing.`);
