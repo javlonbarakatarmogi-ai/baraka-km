@@ -573,6 +573,8 @@ console.log('Yangi lavozimlar (sotuvchi huquqi bilan)');
   check('«Supervayzer» — sotuvchi huquqi bilan', u.data.position === 'supervisor' && u.data.role === 'seller', u);
   u = await api(`/api/admin/users/${id}`, { method: 'POST', token: ta, body: { role: 'branch_head' } });
   check('«Filial rahbari» — sotuvchi huquqi bilan', u.data.position === 'branch_head' && u.data.role === 'seller', u);
+  u = await api(`/api/admin/users/${id}`, { method: 'POST', token: ta, body: { role: 'dept_head' } });
+  check('«Bo‘lim rahbari» — sotuvchi huquqi bilan', u.data.position === 'dept_head' && u.data.role === 'seller', u);
   u = await api(`/api/admin/users/${id}`, { method: 'POST', token: ta, body: { role: 'seller' } });
   check('oddiy sotuvchi maslahatchiga qaytarish — lavozim bo‘sh', u.data.position === null && u.data.role === 'seller', u);
 }

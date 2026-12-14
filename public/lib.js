@@ -60,7 +60,7 @@ export const STATUS = {
 
 export const ROLE_TEXT = { seller: 'Xodim', cm: 'Kategoriya menejeri', admin: 'Bosh admin' };
 // «Xodim» (sotuvchi maslahatchi) bilan bir xil huquqli lavozimlar (server: POSITIONS)
-export const POSITION_TEXT = { contract: 'Shartnoma rasmiylashtiruvchi', agent: 'Sotuv agenti', call: 'Call operatori', branch_call: 'Filial call operatori', supervisor: 'Supervayzer', branch_head: 'Filial rahbari' };
+export const POSITION_TEXT = { contract: 'Shartnoma rasmiylashtiruvchi', agent: 'Sotuv agenti', call: 'Call operatori', branch_call: 'Filial call operatori', supervisor: 'Supervayzer', branch_head: 'Filial rahbari', dept_head: 'Bo‘lim rahbari' };
 // Rol tanlovi tartibi: sotuvchi va unga tenglar, keyin menejer, admin
 export const ROLE_CHOICES = { seller: ROLE_TEXT.seller, ...POSITION_TEXT, cm: ROLE_TEXT.cm, admin: ROLE_TEXT.admin };
 export const roleText = (u) => (u.role === 'seller' && POSITION_TEXT[u.position]) || ROLE_TEXT[u.role] || u.role;
