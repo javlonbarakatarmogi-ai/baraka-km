@@ -195,6 +195,7 @@ code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 1
 .stat.lead .stat-value { color: #fff; }
 .stat.good::after { background: var(--green); }
 .stat.bad::after { background: var(--red); }
+.stat.branch::after { background: #7c3aed; }
 .stat.time::after { background: var(--gold); }
 .stat-label { color: var(--muted); font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: .05em; }
 .stat-value { font-size: 28px; font-weight: 800; margin: 6px 0 2px; color: var(--navy-900); font-variant-numeric: tabular-nums; letter-spacing: -.01em; line-height: 1.15; }
@@ -257,15 +258,17 @@ button.btn.gold { background: linear-gradient(180deg, #f2c83a, var(--gold)); col
 
 /* ---------- Dashbord diagrammalari ---------- */
 .panel h3 { margin: 0 0 12px; font-size: 13px; font-weight: 700; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); }
-.donut-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px; margin-top: 6px; }
-.donut-grid.one { grid-template-columns: 1fr; }
+.donut-grid { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 16px; margin-top: 6px; }
+@media (max-width: 1500px) { .donut-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
 @media (max-width: 1180px) { .donut-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @media (max-width: 620px) { .donut-grid { grid-template-columns: 1fr; } }
+.donut-grid.one { grid-template-columns: 1fr; }
 .donut-card { border: 1px solid var(--line-soft); border-radius: var(--radius-sm); padding: 14px 14px 10px; position: relative; overflow: hidden; }
 .donut-card::before { content: ""; position: absolute; inset: 0 0 auto 0; height: 3px; background: var(--navy-100); }
 .donut-card.lead::before { background: var(--gold); }
 .donut-card.good::before { background: var(--green); }
 .donut-card.bad::before { background: var(--red); }
+.donut-card.branch::before { background: #7c3aed; }
 .donut { position: relative; width: 180px; max-width: 100%; margin: 0 auto 10px; }
 .donut svg { display: block; width: 100%; height: auto; }
 .donut .arc { transition: opacity .15s, stroke-width .15s; cursor: pointer; }

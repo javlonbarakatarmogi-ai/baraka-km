@@ -137,7 +137,7 @@ function renderDashboard({ totals: t, managers, sellers, branches = [], categori
       ${tile('Jami so‘rovlar', t.total, '', 'lead')}
       ${tile('Sotib olindi', bought, `${t.done} tasi yakunlangan · ${t.buy} tasi buyurtma qilinmoqda`, 'good')}
       ${tile('Rad etildi', t.rejected, decided ? `qaror qilinganlarning ${pct(t.rejected, decided)}%` : '', 'bad')}
-      ${t.other_branch ? tile('Boshqa filialda bor', t.other_branch, 'sotuvchi menejerdan so‘rab oladi') : ''}
+      ${tile('Boshqa filialda bor', t.other_branch || 0, 'sotuvchi menejerdan so‘rab oladi', 'branch')}
       ${tile('Jarayonda', open, `${t.new} tasi narx kutmoqda · ${t.priced} tasi sotuvchi javobini`)}
       ${tile('O‘rtacha javob vaqti', duration(t.avg_answer_min), 'so‘rovdan narx berilguncha', 'time')}
     </div>
@@ -225,9 +225,9 @@ function groupByParent(categories) {
   const map = new Map();
   for (const c of categories) {
     const key = c.parent || NO_PARENT;
-    if (!map.has(key)) map.set(key, { name: key, total: 0, bought: 0, rejected: 0, open: 0, children: [] });
+    if (!map.has(key)) map.set(key, { name: key, total: 0, bought: 0, rejected: 0, open: 0, other_branch: 0, children: [] });
     const g = map.get(key);
-    for (const f of ['total', 'bought', 'rejected', 'open']) g[f] += c[f];
+    for (const f of ['total', 'bought', 'rejected', 'open', 'other_branch']) g[f] += c[f] || 0;
     g.children.push(c);
   }
   return [...map.values()].sort((a, b) => b.total - a.total || a.name.localeCompare(b.name));
@@ -355,12 +355,13 @@ function breakdowns(t, categories, branches, sellers) {
         ${parentDonut('Jami so‘rovlar', groups, 'total', groupColor, 'jami so‘rov', 'lead')}
         ${parentDonut('Sotib olindi', groups, 'bought', groupColor, 'sotib olindi', 'good')}
         ${parentDonut('Rad etildi', groups, 'rejected', groupColor, 'rad etildi', 'bad')}
+        ${parentDonut('Boshqa filialda bor', groups, 'other_branch', groupColor, 'boshqa filialda', 'branch')}
         ${parentDonut('Jarayonda', groups, 'open', groupColor, 'jarayonda', '')}
       </div>
       <details class="all-cats">
         <summary>Barcha kategoriyalar — ${categories.length} ta (son va foiz)</summary>
         <div class="table-wrap"><table class="grid">
-          <thead><tr><th>Kategoriya</th><th>Ota kategoriya</th><th class="num">Jami</th><th class="num">Sotib olindi</th><th class="num">Rad etildi</th>
+          <thead><tr><th>Kategoriya</th><th>Ota kategoriya</th><th class="num">Jami</th><th class="num">Sotib olindi</th><th class="num">Rad etildi</th><th class="num">Boshqa filialda bor</th>
             <th class="num">Jarayonda</th><th class="num">O‘rtacha javob</th><th class="num">O‘rtacha yetkazish</th></tr></thead>
           <tbody>${groups.flatMap((g) => g.children).map((c) => `<tr>
             <td><i class="dot" style="background:${catColor(c) || OTHER_COLOR}"></i>${esc(c.name)}</td>
@@ -368,6 +369,7 @@ function breakdowns(t, categories, branches, sellers) {
             <td class="num"><b>${c.total}</b> <span class="muted">${pct(c.total, t.total)}%</span></td>
             <td class="num">${c.bought} <span class="muted">${pct(c.bought, bought)}%</span></td>
             <td class="num">${c.rejected} <span class="muted">${pct(c.rejected, t.rejected)}%</span></td>
+            <td class="num">${c.other_branch || 0} <span class="muted">${pct(c.other_branch || 0, t.other_branch)}%</span></td>
             <td class="num">${c.open} <span class="muted">${pct(c.open, open)}%</span></td>
             <td class="num">${duration(c.avg_answer_min)}</td>
             <td class="num">${duration(c.avg_deliver_min)}</td></tr>`).join('')}
