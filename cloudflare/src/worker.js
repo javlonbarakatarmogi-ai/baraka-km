@@ -412,8 +412,11 @@ async function api(c, method, path, body, user, query) {
   if (method === 'POST' && path === '/api/push/pending') {
     const sub = await one(db, 'SELECT user_id FROM push_subscriptions WHERE endpoint = ?', text(body.endpoint, 1000));
     if (!sub) return [];
+    // Bir xodimning bir nechta qurilmasi bo'lsa (kompyuter + telefon), boshqa qurilma oldinroq olgan oxirgi 2 daqiqadagi
+    // xabarlar ham beriladi — aks holda ikkinchi qurilmada faqat «Yangi xabar bor» chiqadi
     const list = await all(db, `SELECT id, title, body, request_id FROM notifications
-                                WHERE user_id = ? AND pushed = 0 AND created_at >= datetime('now','+5 hours','-1 day')
+                                WHERE user_id = ? AND (pushed = 0 AND created_at >= datetime('now','+5 hours','-1 day')
+                                                       OR created_at >= datetime('now','+5 hours','-2 minutes'))
                                 ORDER BY id DESC LIMIT 5`, sub.user_id);
     if (list.length) await run(db, `UPDATE notifications SET pushed = 1 WHERE id IN (${list.map(() => '?').join(',')})`, ...list.map((n) => n.id));
     return list;
@@ -442,7 +445,7 @@ async function api(c, method, path, body, user, query) {
     return { ok: true };
   }
   if (method === 'GET' && path === '/api/categories') {
-    return all(db, `SELECT c.id, c.name, c.hint, c.manager_id, u.name AS manager_name
+    return all(db, `SELECT c.id, c.name, c.hint, c.parent, c.manager_id, u.name AS manager_name, u.phone AS manager_phone
                     FROM categories c JOIN users u ON u.id = c.manager_id ORDER BY c.name COLLATE NOCASE`);
   }
 
@@ -697,7 +700,8 @@ export default {
       const mobile = env.MOBILE_APP === '1';
       if (url.pathname.startsWith('/m/') && !mobile) return json({ error: 'Topilmadi' }, 404);
       const path = mobile && (url.pathname === '/' || url.pathname === '/index.html') ? '/m/index.html'
-        : mobile && url.pathname === '/manifest.webmanifest' ? '/m/manifest.webmanifest' : url.pathname;
+        : mobile && url.pathname === '/manifest.webmanifest' ? '/m/manifest.webmanifest'
+        : mobile && url.pathname === '/sw.js' ? '/m/sw.js' : url.pathname;
       return serveStatic(request, path) || json({ error: 'Topilmadi' }, 404);
     }
     try {

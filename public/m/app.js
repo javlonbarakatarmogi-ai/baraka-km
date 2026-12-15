@@ -21,20 +21,19 @@ function st(r) {
   if (r.status === 'rejected') return ['rejected', 'Rad etildi'];
   return ['branch', 'Boshqa filialda'];
 }
-const TABS = {
-  seller: [
-    { id: 'all', t: 'Hammasi', f: () => true },
-    { id: 'priced', t: 'Narx keldi', f: (r) => r.status === 'priced', alert: true },
-    { id: 'wait', t: 'Kutilmoqda', f: (r) => r.status === 'new' || r.status === 'buy' },
-    { id: 'end', t: 'Yopilgan', f: (r) => ['done', 'rejected', 'branch'].includes(r.status) },
-  ],
-  cm: [
-    { id: 'new', t: 'Yangi', f: (r) => r.status === 'new', alert: (r) => !r.accepted },
-    { id: 'buy', t: 'Xarid', f: (r) => r.status === 'buy', alert: (r) => !r.confirmed },
-    { id: 'priced', t: 'Javob kutilmoqda', f: (r) => r.status === 'priced' },
-    { id: 'end', t: 'Yopilgan', f: (r) => ['done', 'rejected', 'branch'].includes(r.status) },
-  ],
-};
+// Ustunlar — saytdagi Doska bilan bir xil (public/board.js → COLUMNS)
+const COLS = [
+  { id: 'new', t: 'Yangi murojaat', color: '#e8b923', f: (r) => r.status === 'new' && !r.accepted },
+  { id: 'accepted', t: 'Qabul qilindi', color: '#93b4f7', f: (r) => r.status === 'new' && r.accepted },
+  { id: 'priced', t: 'Narx berildi', color: '#1d4ed8', f: (r) => r.status === 'priced' || (r.status === 'buy' && !r.confirmed) },
+  { id: 'buy', t: 'Sotib olishda', color: '#e5673b', f: (r) => r.status === 'buy' && r.confirmed },
+  { id: 'rejected', t: 'Rad etilgan', color: '#c7393a', f: (r) => r.status === 'rejected' },
+  { id: 'branch', t: 'Boshqa filialda bor', color: '#7c3aed', f: (r) => r.status === 'branch' },
+];
+const colOf = (r) => COLS.find((c) => c.f(r))?.id;
+// Kartadagi holat yozuvi — saytdagi Doska bilan bir xil
+const STATE_TEXT = { new: '<span class="wait">⏳ qabul kutilmoqda</span>', accepted: '✋ menejer ko‘rib chiqyapti', priced: '💵 narx berildi',
+  rejected: '🚫 rad etildi', branch: '📍 boshqa filialda bor' };
 const find = (id) => S.reqs.find((r) => r.id === id);
 const dm = (d) => (d ? `${d.slice(8, 10)}.${d.slice(5, 7)}` : '');
 // Menejer chatda «F3 da bor» kabi yozsa — kartani «Boshqa filialda bor»ga o'tkazishni taklif qilamiz (bot bilan bir xil qoida)
@@ -66,46 +65,80 @@ function vLogin(msg = '') {
 
 // ---------- Ro'yxat ----------
 function card(r) {
-  const [k, t] = st(r);
-  const sub = isCm() ? `${r.seller_name} · ${r.branch}` : r.category;
-  return `<button class="card s-${k}" data-open="${r.id}"><div class="h"><div><div class="m">${esc(r.model)}${r.memory ? ' ' + esc(r.memory) : ''}</div>
-    <div class="c">№${r.id} · ${esc(sub)}${r.created_day ? ' · ' + dm(r.created_day) : ''}</div></div><span class="tag">${t}</span></div>
-    ${r.price != null && ['priced', 'buy', 'done'].includes(r.status) ? `<div class="p">${money(r.price)}</div>` : ''}
-    ${r.status === 'branch' ? `<div class="c" style="color:var(--vio);margin-top:5px">📍 ${esc(r.other_branch)}</div>` : ''}</button>`;
+  const col = colOf(r);
+  const state = col === 'buy' ? '✅ tasdiqlandi, xarid' : r.status === 'buy' ? '🛒 tasdiq kutilmoqda' : STATE_TEXT[col] || '';
+  const who = isCm() ? `${esc(r.seller_name)} · ${esc(r.branch)}` : `Menejer: ${esc(r.manager_name)}`;
+  const chose = r.status === 'buy' && !r.confirmed;
+  return `<button class="kcard" data-open="${r.id}">
+    <div class="kc-title">№${r.id} · ${esc(r.model)}</div>
+    ${r.created_day ? `<div class="kc-date">${dm(r.created_day)}</div>` : ''}
+    <div class="kc-state">${state}</div>
+    <div class="kc-who">${who}</div>
+    ${r.price != null ? `<div class="kc-price">${money(r.price)}${r.cm_comment && col !== 'buy' ? ` <span>· ${esc(r.cm_comment)}</span>` : ''}</div>` : ''}
+    ${r.status === 'rejected' ? `<div class="kc-reason">Sabab: ${r.reject_reason ? esc(r.reject_reason) : '<i>yozilmagan</i>'}</div>` : ''}
+    ${r.status === 'branch' && r.other_branch ? `<div class="kc-branch">📍 Filial: <b>${esc(r.other_branch)}</b>${!isCm() ? ' — menejerdan so‘rab oling' : ''}</div>` : ''}
+    ${chose ? `<div class="kc-chose">🛒 Sotuvchi «Sotib olish»ni bosdi${!isCm() ? ' — menejer tasdig‘i kutilmoqda' : ' — «Sotib olishda»ga o‘tkazing'}</div>` : ''}
+    <div class="kc-foot">${esc(r.category)}</div></button>`;
+}
+function pushBanner() {
+  const p = permissionState();
+  const ios = /iphone|ipad|ipod/i.test(navigator.userAgent);
+  const standalone = matchMedia('(display-mode: standalone)').matches || navigator.standalone;
+  if (p === 'default') return '<button class="alert pushb" data-enable>🔔 Bildirishnomalarni yoqing — yangi xabar telefonga keladi (bosing)</button>';
+  if (p === 'unsupported' && ios && !standalone) return '<div class="alert">📲 Bildirishnoma uchun: Safari → «Ulashish» ⬆️ → «Bosh ekranga qo‘shish», keyin ilovani bosh ekrandan oching</div>';
+  if (p === 'denied') return '<div class="alert">🔕 Bildirishnomalar bloklangan: telefon Sozlamalari → KM test → Bildirishnomalar → ruxsat bering</div>';
+  return '';
 }
 function vList() {
-  const tabs = TABS[S.user.role];
-  const tab = tabs.find((t) => t.id === S.tab) || tabs[0];
+  if (!S.tab || !COLS.some((c) => c.id === S.tab)) S.tab = (isCm() ? COLS.find((c) => c.id === 'new') : COLS.find((c) => c.id === 'priced' && S.reqs.some(c.f))) ?.id || 'new';
+  const tab = COLS.find((c) => c.id === S.tab);
   const items = S.reqs.filter(tab.f);
-  const nAlert = (t) => (t.alert ? S.reqs.filter(t.f).filter(t.alert === true ? () => true : t.alert).length : 0);
-  let alert = '';
-  if (isCm()) {
-    const a = S.reqs.filter((r) => r.status === 'new' && !r.accepted).length, b = S.reqs.filter((r) => r.status === 'buy' && !r.confirmed).length;
-    alert = [a ? `${a} ta yangi so‘rov qabul qilinmagan` : '', b ? `${b} ta xaridni tasdiqlang` : ''].filter(Boolean).join(' · ');
-  } else {
-    const p = S.reqs.filter((r) => r.status === 'priced').length;
-    if (p) alert = `🔔 ${p} ta so‘rovga narx keldi — mijozga ayting va javob bering`;
-  }
   return testbar + top(isCm() ? 'So‘rovlar' : 'Mening so‘rovlarim', `${esc(S.user.name)} · ${esc(roleText(S.user))}${S.user.branch ? ' · ' + esc(S.user.branch) : ''}`) +
-    `<div class="body">${alert ? `<div class="alert">${alert}</div>` : ''}
-    <div class="chips">${tabs.map((t) => { const n = nAlert(t); return `<button class="chip ${t.id === tab.id ? 'on' : ''}" data-tab="${t.id}">${t.t} ${n ? `<b class="alert">${n}</b>` : `<b>${S.reqs.filter(t.f).length}</b>`}</button>`; }).join('')}</div>
-    ${items.length ? items.map(card).join('') : `<div class="empty">Bu yerda hozircha so‘rov yo‘q${!isCm() ? '<br><br>Pastdagi sariq <b>+</b> tugmasi bilan yangi so‘rov yuboring' : ''}</div>`}</div>` + nav();
+    `<div class="body">${pushBanner()}
+    <div class="chips kchips">${COLS.map((c) => `<button class="chip kchip ${c.id === tab.id ? 'on' : ''}" style="--col:${c.color}" data-tab="${c.id}">${c.t} <b>${S.reqs.filter(c.f).length}</b></button>`).join('')}</div>
+    <div class="kcol-h" style="--col:${tab.color}"><span>${tab.t}</span><b>${items.length}</b></div>
+    ${items.length ? items.map(card).join('') : `<div class="empty">Bu ustunda hozircha so‘rov yo‘q${!isCm() ? '<br><br>Pastdagi sariq <b>+</b> tugmasi bilan yangi so‘rov yuboring' : ''}</div>`}</div>` + nav();
 }
 
 // ---------- Yangi so'rov (sotuvchi) ----------
 function vNew() {
   return testbar + top('Yangi so‘rov', '', true) + `<form class="body" id="fnew">
-    <label for="cs">Kategoriya *</label><input class="in" type="search" id="cs" placeholder="Qidirish: smartfon, xolodilnik…" autocomplete="off">
-    <select class="in" name="categoryId" id="cat" size="5" style="margin-top:6px">${S.cats.map((c) => `<option value="${c.id}">${esc(c.name)}</option>`).join('')}</select>
-    <div class="hint" id="mgr">Kategoriyani tanlang — so‘rov mas’ul menejerga boradi.</div>
+    <label>Kategoriya *</label><input type="hidden" name="categoryId" id="catid">
+    <button type="button" class="in catbtn" data-catpick><span id="catname">Kategoriyani tanlang</span><b>›</b></button>
+    <div class="hint" id="mgr">Bosing — ota kategoriyalar ro‘yxati chiqadi</div>
     <label for="model">Model *</label><input class="in" id="model" name="model" maxlength="200" placeholder="Masalan: iPhone 16 Pro" autocomplete="off">
-    <div class="two"><div><label for="color">Rangi</label><input class="in" id="color" name="color" maxlength="100" placeholder="Desert"></div>
-      <div><label for="memory">Xotira</label><input class="in" id="memory" name="memory" maxlength="100" placeholder="256 GB"></div></div>
+    <label for="details">Qo‘shimcha izoh</label><textarea class="in" id="details" name="details" maxlength="1000" placeholder="Rangi, xotira, soni, holati, muddati"></textarea>
     <label>Rasm</label><div id="ph">${photoBox()}</div>
-    <label for="details">Qo‘shimcha</label><textarea class="in" id="details" name="details" maxlength="1000" placeholder="Soni, holati, muddati"></textarea>
-    <label for="customer">Mijoz (ixtiyoriy)</label><input class="in" id="customer" name="customer" maxlength="200" placeholder="Ism, telefon">
     <div class="err" id="nerr"></div></form>
     <div class="btm"><button class="btn pri" data-send-new>Menejerga yuborish</button></div>`;
+}
+// Kategoriya tanlash — botdagi kabi: avval ota kategoriyalar, keyin ichidagilar. Yuqorida qidiruv.
+const OTHER = 'Boshqa';
+const parentOf = (c) => (c.parent || '').trim() || OTHER;
+function catPicker(parent, q = '') {
+  const norm = (x) => x.toLowerCase().replace(/[‘’ʻʼ`']/g, '');
+  let body;
+  if (q) {
+    const list = S.cats.filter((c) => norm(`${c.parent || ''} ${c.name}`).includes(norm(q)));
+    body = list.length ? list.map((c) => `<button type="button" class="catrow" data-cat="${c.id}">${esc(c.name)}<small>${esc(parentOf(c))}</small></button>`).join('') : '<div class="empty">Topilmadi</div>';
+  } else if (parent) {
+    const kids = S.cats.filter((c) => parentOf(c) === parent);
+    const mgrs = [...new Set(kids.map((k) => k.manager_name))].join(', ');
+    body = `<button type="button" class="catrow back" data-catback>‹ Orqaga</button><div class="catgrp">🗂 <b>${esc(parent)}</b><small>Kategoriya menejeri: ${esc(mgrs)}</small></div>
+      ${kids.map((c) => `<button type="button" class="catrow" data-cat="${c.id}">${esc(c.name)}</button>`).join('')}`;
+  } else {
+    const parents = [...new Set(S.cats.map(parentOf))].sort((a, b) => (a === OTHER) - (b === OTHER) || a.localeCompare(b));
+    body = `<div class="catgrid">${parents.map((p) => `<button type="button" class="catp" data-parent="${esc(p)}">${esc(p)}</button>`).join('')}</div>`;
+  }
+  return body;
+}
+function openCatPicker() {
+  const el = document.createElement('div');
+  el.id = 'catpick';
+  el.innerHTML = `<div class="shbg" data-catclose></div><div class="sheet catsheet" role="dialog" aria-modal="true"><div class="grip"></div>
+    <h3>🗂 Kategoriyani tanlang</h3><input class="in" type="search" id="catq" placeholder="Yoki qidiring: televizor, smartfon…" autocomplete="off" style="margin:8px 0 10px">
+    <div id="catbody">${catPicker(null)}</div></div>`;
+  document.body.appendChild(el);
 }
 const photoBox = () => `${S.photo ? `<img class="thumb" src="${S.photo}" alt="Tanlangan rasm">` : ''}
   <label class="photo">📷 ${S.photo ? 'Boshqa rasm tanlash' : 'Suratga olish yoki galereyadan'}<input type="file" accept="image/*" id="photo"></label>`;
@@ -336,8 +369,21 @@ function readPhoto(file) {
 
 // ---------- Hodisalar ----------
 document.addEventListener('click', async (e) => {
-  const t = e.target.closest('button,[data-close]'); if (!t) return;
+  const t = e.target.closest('button,[data-close],[data-catclose]'); if (!t) return;
   const d = t.dataset;
+  if ('catpick' in d) return openCatPicker();
+  if ('catclose' in d) return document.getElementById('catpick')?.remove();
+  if (d.parent) { document.getElementById('catbody').innerHTML = catPicker(d.parent); document.getElementById('catq').value = ''; return; }
+  if ('catback' in d) { document.getElementById('catbody').innerHTML = catPicker(null); return; }
+  if (d.cat) {
+    const c = S.cats.find((x) => x.id === Number(d.cat));
+    document.getElementById('catid').value = c.id;
+    document.getElementById('catname').textContent = `${parentOf(c)} › ${c.name}`;
+    document.querySelector('.catbtn').classList.add('set');
+    document.getElementById('mgr').innerHTML = `${c.hint ? esc(c.hint) + '<br>' : ''}Mas’ul menejer: <b>${esc(c.manager_name)}</b>`;
+    document.getElementById('catpick')?.remove();
+    return;
+  }
   if (d.go) return go(d.go === 'chat' ? 'chat' : d.go, d.go === 'new' ? { photo: null } : {});
   if ('back' in d) return go(S.view === 'chat' ? 'detail' : 'list');
   if (d.tab) { S.tab = d.tab; return render(); }
@@ -379,19 +425,11 @@ document.addEventListener('submit', async (e) => {
 });
 document.addEventListener('input', (e) => {
   if (e.target.id === 'sp') { const dd = e.target.value.replace(/\D/g, ''); e.target.value = dd ? Number(dd).toLocaleString('ru-RU').replace(/[\s,]/g, ' ') : ''; }
-  if (e.target.id === 'cs') {
-    const norm = (s) => s.toLowerCase().replace(/[‘’ʻʼ`]/g, "'");
-    const q = norm(e.target.value.trim()); const sel = document.getElementById('cat'); let first = null;
-    for (const o of sel.options) { const show = !q || norm(o.text).includes(q); o.hidden = !show; if (show && !first) first = o; }
-    if (first && (!sel.selectedOptions[0] || sel.selectedOptions[0].hidden)) { sel.value = first.value; sel.dispatchEvent(new Event('change', { bubbles: true })); }
-  }
+  if (e.target.id === 'catq') document.getElementById('catbody').innerHTML = catPicker(null, e.target.value.trim());
 });
 document.addEventListener('change', (e) => {
   if (e.target.id === 'photo' && e.target.files[0]) readPhoto(e.target.files[0]);
-  if (e.target.id === 'cat') {
-    const c = S.cats.find((x) => x.id === Number(e.target.value));
-    document.getElementById('mgr').innerHTML = c ? `${c.hint ? esc(c.hint) + '<br>' : ''}Mas’ul menejer: <b>${esc(c.manager_name)}</b>` : '';
-  }
+
 });
 
 // ---------- Yangilanish ----------
@@ -420,13 +458,24 @@ async function refresh(force) {
   } catch { /* tarmoq xatosi — keyingi safar */ }
 }
 
+// Bildirishnoma bosilganda: #r123 → shu so'rov ochiladi
+function openFromHash() {
+  const m = location.hash.match(/^#r(\d+)$/);
+  if (!m || !S.user) return;
+  history.replaceState(null, '', location.pathname);
+  if (find(Number(m[1]))) go('detail', { id: Number(m[1]) });
+}
+navigator.serviceWorker?.addEventListener('message', (e) => { if (e.data?.open) { location.hash = e.data.open.replace(/^\/?/, '').replace(/^#?/, '#'); openFromHash(); } });
+window.addEventListener('hashchange', openFromHash);
+
 async function start(user) {
   S.user = user; S.view = 'list'; S.tab = null; S.json = ''; S.unread = 0;
   if (user.role === 'admin') return render();
   S.cats = await call('GET', '/api/categories');
   S.lastNotif = (await call('GET', '/api/notifications')).last_id;
   await refresh(true);
-  syncPush().then(() => S.view === 'me' && render());
+  syncPush().then(() => (S.view === 'me' || S.view === 'list') && render());
+  openFromHash();
 }
 
 setUnauthorizedHandler(() => { if (S.user) { session.token = null; S.user = null; vLogin('Sessiya tugadi. Qaytadan kiring'); } });
@@ -441,7 +490,7 @@ onNotifyChange(() => { if (S.view === 'me') render(); });
     try { const { v } = await call('GET', '/api/stamp'); if (stamp != null && v !== stamp) { last = Date.now(); refresh(); } stamp = v; } catch { /* */ }
     if (S.view === 'chat' && S.id) loadExtras(S.id); // chatda: har 3 soniyada yangi xabarlar
   }, 3000);
-  document.addEventListener('visibilitychange', () => { if (!document.hidden) { last = Date.now(); refresh(); } });
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) { last = Date.now(); refresh(); try { navigator.clearAppBadge?.(); } catch { /* */ } } });
   if (!session.token) return render();
   try { await start(await call('GET', '/api/me')); } catch { session.token = null; render(); }
 })();
