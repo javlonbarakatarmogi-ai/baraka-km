@@ -384,6 +384,9 @@ async function adminRequests(db, q) {
 
 // Ilova ichidagi bildirishnomalar: after=<oxirgi ko'rilgan id>
 async function notifications(db, user, query) {
+  if (query.has('recent')) { // mobil ilova: oxirgi 30 ta (yangisi birinchi)
+    return { items: await all(db, 'SELECT id, title, body, request_id FROM notifications WHERE user_id = ? ORDER BY id DESC LIMIT 30', user.id) };
+  }
   if (!query.has('after')) {
     const { id } = await one(db, 'SELECT COALESCE(MAX(id), 0) AS id FROM notifications WHERE user_id = ?', user.id);
     return { last_id: id, items: [] };
@@ -495,9 +498,58 @@ async function api(c, method, path, body, user, query) {
 
   if (method === 'POST' && path === '/api/requests') return createRequest(c, user, body);
 
+  // So'rov ichidagi chat va rasm (mobil ilova)
+  const mm = path.match(/^\/api\/requests\/(\d+)\/(messages|photo)$/);
+  if (mm && mm[2] === 'messages' && method === 'GET') return listMessages(db, user, mm[1]);
+  if (mm && mm[2] === 'messages' && method === 'POST') return postMessage(c, user, mm[1], body);
+  if (mm && mm[2] === 'photo' && method === 'GET') return getPhoto(db, user, mm[1]);
+  if (mm && mm[2] === 'photo' && method === 'POST') return putPhoto(db, user, mm[1], body);
+
   const m = path.match(/^\/api\/requests\/(\d+)\/(price|buy|reject|purchased|reopen|accept|decline|confirm|branch)$/);
   if (method === 'POST' && m) return requestAction(c, user, m[1], m[2], body);
   throw new HttpError(404, 'Topilmadi');
+}
+
+// ---------- So'rov chati va rasmi (mobil ilova) ----------
+// Faqat so'rovning sotuvchisi, menejeri va admin ko'radi. Vaqt sotuvchi/menejerga yuborilmaydi.
+async function chatRequest(db, user, id) {
+  const req = await getRequest(db, id);
+  if (!req) throw new HttpError(404, 'So‘rov topilmadi');
+  if (user.role !== 'admin' && req.seller_id !== user.id && req.manager_id !== user.id) throw new HttpError(403, 'Bu so‘rov sizga tegishli emas');
+  return req;
+}
+async function listMessages(db, user, id) {
+  await chatRequest(db, user, id);
+  const rows = await all(db, `SELECT m.id, m.user_id, m.body, m.created_at, u.name FROM request_messages m JOIN users u ON u.id = m.user_id
+                              WHERE m.request_id = ? ORDER BY m.id`, Number(id));
+  return rows.map((r) => ({ id: r.id, name: r.name, mine: r.user_id === user.id, body: r.body, ...(user.role === 'admin' ? { at: r.created_at } : {}) }));
+}
+async function postMessage(c, user, id, body) {
+  const req = await chatRequest(c.db, user, id);
+  const msg = text(body.body, 1000);
+  if (!msg) throw new HttpError(400, 'Xabar bo‘sh');
+  await run(c.db, 'INSERT INTO request_messages (request_id, user_id, body) VALUES (?, ?, ?)', req.id, user.id, msg);
+  await run(c.db, "UPDATE requests SET updated_at = datetime('now','+5 hours') WHERE id = ?", req.id);
+  // Qarama-qarshi tomonga bildirishnoma (admin yozsa — ikkalasiga)
+  const to = user.role === 'admin' ? [req.seller_id, req.manager_id] : [user.id === req.seller_id ? req.manager_id : req.seller_id];
+  for (const uid of to) {
+    await run(c.db, 'INSERT INTO notifications (user_id, request_id, title, body) VALUES (?, ?, ?, ?)', uid, req.id, `💬 ${user.name}: №${req.id}`, `${req.model}: ${msg}`);
+    await sendPush(c, uid);
+  }
+  return listMessages(c.db, user, id);
+}
+async function getPhoto(db, user, id) {
+  await chatRequest(db, user, id);
+  const row = await one(db, 'SELECT data FROM request_photos WHERE request_id = ?', Number(id));
+  return { data: row?.data || null };
+}
+async function putPhoto(db, user, id, body) {
+  const req = await chatRequest(db, user, id);
+  if (req.seller_id !== user.id) throw new HttpError(403, 'Rasmni so‘rov yuborgan xodim qo‘shadi');
+  const data = typeof body.data === 'string' ? body.data : '';
+  if (!/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(data) || data.length > 7e5) throw new HttpError(400, 'Rasm noto‘g‘ri yoki juda katta');
+  await run(db, 'INSERT OR REPLACE INTO request_photos (request_id, data) VALUES (?, ?)', req.id, data);
+  return { ok: true };
 }
 
 // ---------- Umumiy amallar (sayt va Telegram bot bir xil qoidalar bilan ishlatadi) ----------
@@ -640,13 +692,21 @@ export default {
     const c = { db: env.DB, env, ctx, request };
     // Telegram bot xabarlari (webhook)
     if (url.pathname === '/telegram/webhook' && request.method === 'POST') return handleTelegram(c);
-    if (!url.pathname.startsWith('/api/')) return serveStatic(request, url.pathname) || json({ error: 'Topilmadi' }, 404);
+    if (!url.pathname.startsWith('/api/')) {
+      // Mobil ilova (public/m/) faqat test workerda (MOBILE_APP=1) ochiladi: u yerda bosh sahifa — mobil ilova
+      const mobile = env.MOBILE_APP === '1';
+      if (url.pathname.startsWith('/m/') && !mobile) return json({ error: 'Topilmadi' }, 404);
+      const path = mobile && (url.pathname === '/' || url.pathname === '/index.html') ? '/m/index.html'
+        : mobile && url.pathname === '/manifest.webmanifest' ? '/m/manifest.webmanifest' : url.pathname;
+      return serveStatic(request, path) || json({ error: 'Topilmadi' }, 404);
+    }
     try {
       let body = {};
       if (request.method === 'POST') {
-        if (Number(request.headers.get('content-length') || 0) > 1e5) throw new HttpError(413, 'Juda katta');
+        const limit = /^\/api\/requests\/\d+\/photo$/.test(url.pathname) ? 8e5 : 1e5; // rasm — kattaroq
+        if (Number(request.headers.get('content-length') || 0) > limit) throw new HttpError(413, 'Juda katta');
         const raw = await request.text();
-        if (raw.length > 1e5) throw new HttpError(413, 'Juda katta');
+        if (raw.length > limit) throw new HttpError(413, 'Juda katta');
         try { body = raw ? JSON.parse(raw) : {}; } catch { throw new HttpError(400, 'Noto‘g‘ri so‘rov'); }
         if (!body || typeof body !== 'object') body = {};
       }

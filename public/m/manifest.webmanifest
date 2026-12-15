@@ -1,0 +1,18 @@
+{
+  "id": "/",
+  "name": "BARAKA KM — mobil (test)",
+  "short_name": "KM test",
+  "description": "BARAKA KM so‘rovlar tizimining mobil ilovasi (test)",
+  "lang": "uz",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#011847",
+  "theme_color": "#022878",
+  "icons": [
+    { "src": "/icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "/icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "/icons/maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

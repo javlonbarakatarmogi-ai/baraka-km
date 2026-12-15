@@ -1,0 +1,20 @@
+{
+  // TEST: mobil ilova. Ishlab turgan sayt bilan BIR XIL bazada ishlaydi, lekin:
+  //  - Telegram bot ulanmagan (TG_BOT_TOKEN qo'yilmaydi) — bu yerdagi amallar botga xabar yubormaydi;
+  //  - cron yo'q (bot tekshiruvi faqat asosiy workerda);
+  //  - bosh sahifa — mobil ilova (public/m/), MOBILE_APP=1.
+  // Joylash: wrangler deploy -c wrangler.test.jsonc
+  "name": "baraka-km-test",
+  "main": "src/worker.js",
+  "compatibility_date": "2026-12-05",
+  "build": { "command": "node scripts/embed.mjs", "watch_dir": "../public" },
+  "d1_databases": [
+    { "binding": "DB", "database_name": "baraka-km" }
+  ],
+  "vars": {
+    "PUSH_CONTACT": "mailto:admin@baraka.uz",
+    "PUBLIC_ORIGIN": "https://baraka-km-test.baraka-dev.workers.dev",
+    "MOBILE_APP": "1"
+  },
+  "observability": { "enabled": true }
+}
