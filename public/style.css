@@ -389,3 +389,14 @@ button.btn.kfilter.on { background: var(--navy); border-color: var(--navy); colo
 .kmodal-reasons label { display: flex; align-items: center; gap: 8px; font-size: 14px; color: var(--text); font-weight: 500; margin: 6px 0; cursor: pointer; letter-spacing: 0; }
 .kmodal-reasons input { width: auto; margin: 0; }
 .kmodal textarea { min-height: 70px; }
+/* Kartadagi chat tugmasi va chat oynasi (mobil ilova bilan umumiy yozishma) */
+.kc-chat { border: 0; border-left: 1px solid var(--line-soft); background: none; color: var(--muted); padding: 0 12px; cursor: pointer; font-size: 13px; font-weight: 700; margin-left: auto; }
+.kc-chat.has { color: var(--navy); }
+.kc-chat:hover { background: var(--navy-50); }
+.kchat { width: min(520px, calc(100vw - 24px)); }
+.kchat-list { display: flex; flex-direction: column; gap: 6px; max-height: 50vh; min-height: 140px; overflow-y: auto; background: var(--bg); border-radius: 10px; padding: 10px; margin-top: 10px; }
+.kmsg { align-self: flex-start; max-width: 80%; background: #fff; border: 1px solid var(--line); border-radius: 12px 12px 12px 4px; padding: 7px 10px; font-size: 14px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.kmsg.me { align-self: flex-end; background: var(--navy); color: #fff; border-color: var(--navy); border-radius: 12px 12px 4px 12px; }
+.kmsg small { display: block; font-size: 11px; opacity: .7; margin-top: 2px; }
+.kchat-send { display: flex; gap: 8px; margin-top: 10px; }
+.kchat-send input { flex: 1; }

@@ -149,7 +149,7 @@ function card(r, col) {
         ${r.reopen_count ? `<div><b>Qayta so‘ralgan:</b> ${r.reopen_count} marta${r.prev_price ? ` (oldingi narx ${money(r.prev_price)})` : ''}</div>` : ''}
         ${B.showTimes ? `<div><b>Bosqichlar:</b> yuborildi ${dateTime(r.created_at)}${r.priced_at ? ` → narx ${dateTime(r.priced_at)}` : ''}${r.decided_at ? ` → qaror ${dateTime(r.decided_at)}` : ''}${r.purchased_at ? ` → sotib olindi ${dateTime(r.purchased_at)}` : ''}</div>` : ''}
       </div>
-      <div class="kc-foot"><span title="${esc(r.category)}">${esc(r.category)}</span><button class="kc-dots" type="button" title="Batafsil">•••</button></div>
+      <div class="kc-foot"><span title="${esc(r.category)}">${esc(r.category)}</span><button class="kc-chat${r.msg_count ? ' has' : ''}" type="button" data-chat="${r.id}" title="Sotuvchi va menejer yozishmasi (mobil ilova bilan umumiy)">💬${r.msg_count ? ` ${r.msg_count}` : ''}</button><button class="kc-dots" type="button" title="Batafsil">•••</button></div>
     </div>`;
 }
 
@@ -179,6 +179,7 @@ function bind() {
   el.querySelectorAll('[data-confirm]').forEach((b) => b.addEventListener('click', () => confirmBuy(byId(b.dataset.confirm))));
   el.querySelectorAll('[data-buy]').forEach((b) => b.addEventListener('click', () => ask(byId(b.dataset.buy), 'buy')));
   el.querySelectorAll('[data-move]').forEach((b) => b.addEventListener('click', () => pickTarget(byId(b.dataset.move))));
+  el.querySelectorAll('[data-chat]').forEach((b) => b.addEventListener('click', () => openChat(byId(b.dataset.chat))));
 
   // Sichqoncha bilan surish (kompyuter). Telefonda — «Ko‘chirish» tugmasi.
   let dragged = null;
@@ -211,6 +212,52 @@ function bind() {
       if (dragged && col.classList.contains('drop-ok')) startMove(dragged, col.dataset.col);
     });
   });
+}
+
+// ---------- Chat: so'rov bo'yicha sotuvchi ↔ menejer yozishmasi (mobil ilova bilan umumiy) ----------
+export function openChat(r) {
+  busy = true;
+  const dlg = document.createElement('dialog');
+  dlg.className = 'kmodal kchat';
+  dlg.innerHTML = `<form>
+      <h3>💬 Chat · №${r.id}</h3>
+      <div class="kmodal-sub"><b>${esc(r.model)}</b> · ${esc(r.seller_name || '')} ↔ ${esc(r.manager_name || '')}</div>
+      <div class="kchat-list"><div class="hint">Yuklanmoqda…</div></div>
+      <div class="kmodal-err" hidden></div>
+      <div class="kchat-send"><input name="body" maxlength="1000" placeholder="Xabar yozing…" autocomplete="off"><button class="btn" type="submit">Yuborish</button></div>
+      <div class="actions"><button class="btn light" type="button" data-cancel>Yopish</button></div>
+    </form>`;
+  document.body.appendChild(dlg);
+  const list = dlg.querySelector('.kchat-list');
+  const err = dlg.querySelector('.kmodal-err');
+  let last = '';
+  const paint = (msgs) => {
+    const json = JSON.stringify(msgs);
+    if (json === last) return;
+    last = json;
+    list.innerHTML = msgs.length
+      ? msgs.map((m) => `<div class="kmsg ${m.mine ? 'me' : ''}">${esc(m.body)}<small>${m.mine ? 'Siz' : esc(m.name)}${m.at ? ' · ' + dateTime(m.at) : ''}</small></div>`).join('')
+      : '<div class="hint">Hali xabar yo‘q. Birinchi bo‘lib yozing — ikkinchi tomonga bildirishnoma boradi.</div>';
+    list.scrollTop = list.scrollHeight;
+  };
+  const load = () => call('GET', `/api/requests/${r.id}/messages`).then(paint).catch((e) => { err.textContent = e.message; err.hidden = false; });
+  load();
+  const timer = setInterval(load, 4000);
+  const close = () => { clearInterval(timer); dlg.close(); dlg.remove(); busy = false; if (last) B?.reload?.(); };
+  dlg.querySelector('[data-cancel]').addEventListener('click', close);
+  dlg.addEventListener('cancel', (e) => { e.preventDefault(); close(); });
+  dlg.querySelector('form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const inp = dlg.querySelector('[name=body]');
+    const text = inp.value.trim();
+    if (!text) return;
+    const btn = dlg.querySelector('[type=submit]'); btn.disabled = true;
+    try { paint(await call('POST', `/api/requests/${r.id}/messages`, { body: text })); inp.value = ''; err.hidden = true; }
+    catch (ex) { err.textContent = ex.message; err.hidden = false; }
+    finally { btn.disabled = false; inp.focus(); }
+  });
+  dlg.showModal();
+  dlg.querySelector('[name=body]').focus();
 }
 
 // ---------- Oyna (savollar) ----------
