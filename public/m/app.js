@@ -41,7 +41,8 @@ const dm = (d) => (d ? `${d.slice(8, 10)}.${d.slice(5, 7)}` : '');
 const looksBranch = (t) => !t.includes('?') && t.length <= 80 && (/(^|[\s(])F\s*-?\d{1,3}(?=$|[^\d])/i.test(t) || /filial/i.test(t));
 
 // ---------- Umumiy qismlar ----------
-const testbar = '<div class="testbar">TEST ilova · sayt bilan bir xil baza · Telegram botga xabar bormaydi</div>';
+// Sariq «TEST» chizig'i faqat test manzilda (baraka-km-test) ko'rinadi
+const testbar = /-test\./.test(location.hostname) ? '<div class="testbar">TEST ilova · sayt bilan bir xil baza · Telegram botga xabar bormaydi</div>' : '';
 function top(title, sub, back) {
   return `<div class="top"><div class="row">${back ? '<button class="ib" data-back aria-label="Orqaga">‹</button>' : ''}
     <div class="t">${title}${sub ? `<div class="s">${sub}</div>` : ''}</div>
@@ -239,12 +240,13 @@ function vMe() {
     ${!standalone ? `<div class="sect">${ios ? 'iPhone’da o‘rnatish' : 'Telefonga o‘rnatish'}</div><div class="det" style="font-size:14px;line-height:1.6">${ios
       ? 'Safari’da oching → pastdagi «Ulashish» ⬆️ → «Bosh ekranga qo‘shish» (На экран «Домой»). Keyin ilovani bosh ekrandan oching va bu yerda bildirishnomalarni yoqing. iOS 16.4 yoki yangisi kerak.'
       : 'Chrome’da ⋮ menyu → «Ilovani o‘rnatish» yoki «Bosh ekranga qo‘shish». Keyin bildirishnomalarni yoqing.'}</div>` : ''}
-    <button class="btn red" data-logout style="margin-top:14px">Chiqish</button></div>` + nav();
+    <a class="btn gh" href="https://baraka-km.baraka-dev.workers.dev" style="margin-top:14px;text-decoration:none">🖥 Saytning kompyuter versiyasi</a>
+    <button class="btn red" data-logout style="margin-top:8px">Chiqish</button></div>` + nav();
 }
 function vAdmin() {
   return testbar + top('BARAKA KM', esc(S.user.name)) + `<div class="body"><div class="det" style="font-size:14.5px;line-height:1.6">
-    Mobil test ilova sotuv maslahatchi va kategoriya menejeri uchun. Admin paneli (dashbord, xodimlar, kategoriyalar) saytda qoladi:<br>
-    <a href="https://baraka-km.baraka-dev.workers.dev" style="font-weight:700;color:var(--navy)">baraka-km.baraka-dev.workers.dev</a><br><br>
+    Mobil ilova sotuv maslahatchi va kategoriya menejeri uchun. Admin paneli (dashbord, xodimlar, kategoriyalar) saytda qoladi:<br>
+    <a href="https://baraka-km.baraka-dev.workers.dev" style="font-weight:700;color:var(--navy)">Saytning kompyuter versiyasini ochish</a><br><br>
     Sinash uchun sotuvchi yoki menejer login bilan kiring.</div><button class="btn red" data-logout>Chiqish</button></div>`;
 }
 
