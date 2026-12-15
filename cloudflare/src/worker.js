@@ -452,7 +452,9 @@ async function api(c, method, path, body, user, query) {
 
   // Tez tekshiruv: oxirgi o'zgarish raqami (sayt har 3 soniyada so'raydi, o'zgargan bo'lsagina ro'yxatni yangilaydi)
   if (method === 'GET' && path === '/api/stamp') {
-    return { v: (await one(db, 'SELECT MAX(id) AS v FROM events'))?.v || 0 };
+    // Chat xabari ham o'zgarish hisoblanadi — bildirishnoma 3 soniyada chiqadi
+    const row = await one(db, 'SELECT (SELECT MAX(id) FROM events) AS e, (SELECT MAX(id) FROM request_messages) AS m');
+    return { v: (row?.e || 0) + (row?.m || 0) };
   }
 
   // --- Admin ---
