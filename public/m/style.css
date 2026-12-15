@@ -149,3 +149,7 @@ button.alert.pushb { display: block; width: 100%; text-align: left; font: inheri
 .catrow.back { color: var(--navy); border: 0; padding-left: 2px; }
 .catgrp { padding: 4px 2px 8px; font-size: 15px; } .catgrp small { display: block; color: var(--mut); font-size: 12.5px; margin-top: 2px; }
 .rsn .btn.pick { background: var(--r50); color: var(--red); border-color: var(--red); }
+/* Kelish sanasi: «Narx berildi» va «Sotib olishda» kartalarida — qora, qalin */
+.kc-eta { font-size: 14px; font-weight: 800; color: #000; margin-top: 4px; }
+.kc-eta.late { color: var(--red); text-decoration: underline wavy; text-underline-offset: 3px; }
+.kc-eta.d { font-size: 15px; margin: 2px 0 6px; padding: 0 !important; }

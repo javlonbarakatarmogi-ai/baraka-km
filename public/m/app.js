@@ -3,6 +3,7 @@
 // Telegram bot bu test manzilga ulanmagan — bu yerdagi amallar botga xabar yubormaydi.
 
 import { call, esc, money, toast, session, setUnauthorizedHandler, roleText } from '../lib.js';
+import { etaFor } from '../eta.js';
 import { initServiceWorker, permissionState, enableNotifications, syncPush, currentEndpoint, canInstall, install, onNotifyChange } from '../notify.js';
 
 const $app = document.getElementById('app');
@@ -69,12 +70,15 @@ function card(r) {
   const state = col === 'buy' ? '✅ tasdiqlandi, xarid' : r.status === 'buy' ? '🛒 tasdiq kutilmoqda' : STATE_TEXT[col] || '';
   const who = isCm() ? `${esc(r.seller_name)} · ${esc(r.branch)}` : `Menejer: ${esc(r.manager_name)}`;
   const chose = r.status === 'buy' && !r.confirmed;
+  // «Narx berildi» va «Sotib olishda»: menejer yozgan muddatdan kelish sanasi va qolgan kun (qora, qalin)
+  const eta = col === 'priced' || col === 'buy' ? etaFor(r) : null;
   return `<button class="kcard" data-open="${r.id}">
     <div class="kc-title">№${r.id} · ${esc(r.model)}</div>
     ${r.created_day ? `<div class="kc-date">${dm(r.created_day)}</div>` : ''}
     <div class="kc-state">${state}</div>
     <div class="kc-who">${who}</div>
     ${r.price != null ? `<div class="kc-price">${money(r.price)}${r.cm_comment && col !== 'buy' ? ` <span>· ${esc(r.cm_comment)}</span>` : ''}</div>` : ''}
+    ${eta ? `<div class="kc-eta${eta.late ? ' late' : ''}">⏱ ${esc(eta.text)}</div>` : ''}
     ${r.status === 'rejected' ? `<div class="kc-reason">Sabab: ${r.reject_reason ? esc(r.reject_reason) : '<i>yozilmagan</i>'}</div>` : ''}
     ${r.status === 'branch' && r.other_branch ? `<div class="kc-branch">📍 Filial: <b>${esc(r.other_branch)}</b>${!isCm() ? ' — menejerdan so‘rab oling' : ''}</div>` : ''}
     ${chose ? `<div class="kc-chose">🛒 Sotuvchi «Sotib olish»ni bosdi${!isCm() ? ' — menejer tasdig‘i kutilmoqda' : ' — «Sotib olishda»ga o‘tkazing'}</div>` : ''}
@@ -151,7 +155,8 @@ function vDetail() {
   const cm = isCm();
   let info = '', btns = '';
   if (r.price != null && ['priced', 'buy', 'done'].includes(r.status)) {
-    info = `<div class="big">${money(r.price)}</div>${r.partner ? `<div class="kv"><span>Hamkor</span><b>${esc(r.partner)}</b></div>` : ''}${r.cm_comment ? `<div class="kv"><span>Izoh</span><b>${esc(r.cm_comment)}</b></div>` : ''}`;
+    const eta = ['priced', 'buy'].includes(r.status) ? etaFor(r) : null;
+    info = `<div class="big">${money(r.price)}</div>${eta ? `<div class="kc-eta d${eta.late ? ' late' : ''}">⏱ ${esc(eta.text)}</div>` : ''}${r.partner ? `<div class="kv"><span>Hamkor</span><b>${esc(r.partner)}</b></div>` : ''}${r.cm_comment ? `<div class="kv"><span>Izoh</span><b>${esc(r.cm_comment)}</b></div>` : ''}`;
   }
   if (r.status === 'branch') info = `<div class="note" style="background:var(--v50);color:#4c1d95">📍 ${esc(r.other_branch)}<small>Sotuvchi mahsulotni o‘sha filialdan so‘rab oladi</small></div>`;
   if (r.status === 'rejected') info = `<div class="note" style="background:var(--r50);color:var(--red)">🚫 Rad etildi${r.reject_reason ? `: ${esc(r.reject_reason)}` : ''}</div>`;
