@@ -160,8 +160,8 @@ function vDetail() {
   if (r.reopen_count && r.status === 'new') info += `<div class="note" style="background:var(--g50);color:#6f5200">🔁 Sotuvchi narxdan qoniqmadi${r.prev_price ? ` (oldingi: ${money(r.prev_price)})` : ''}${r.reopen_note ? `<small>${esc(r.reopen_note)}</small>` : ''}</div>`;
   if (!cm) {
     if (r.status === 'priced') btns = `<button class="btn grn" data-a="buy">✅ Mijoz oladi — Sotib olish</button>
-      <div class="two"><button class="btn gh" data-a="reopen">🔁 Narx qoniqtirmadi</button><button class="btn red" data-a="reject">Mijoz olmadi</button></div>`;
-    if (r.status === 'new') btns = `<button class="btn red" data-a="reject">Mijoz otkaz qildi — bekor qilish</button>`;
+      <button class="btn red" data-a="reject">🚫 Mijoz rad etdi</button>`;
+    if (r.status === 'new') btns = `<button class="btn red" data-a="reject">🚫 Mijoz rad etdi</button>`;
   } else {
     if (r.status === 'new' && !r.accepted) btns = `<button class="btn gold" data-a="accept">✋ Qabul qildim</button><div class="two"><button class="btn vio" data-a="branch">📍 Boshqa filialda</button><button class="btn red" data-a="decline">🚫 Rad etish</button></div>`;
     if (r.status === 'new' && r.accepted) btns = `<button class="btn pri" data-a="price">💰 Narx berish</button><div class="two"><button class="btn vio" data-a="branch">📍 Boshqa filialda</button><button class="btn red" data-a="decline">🚫 Rad etish</button></div>`;
@@ -257,8 +257,11 @@ function sheet() {
       <label for="sb">Izoh *</label><input class="in" id="sb" maxlength="300" placeholder="Masalan: F3 filialida 2 dona bor">`, 'vio', 'Tasdiqlash'],
     decline: [`<h3>🚫 Rad etish</h3><div class="sub">Sababi sotuvchiga boradi, so‘rov yopiladi</div>${chips(['Mahsulot yo‘q', 'Ishlab chiqarilmaydi', 'Yetkazib bo‘lmaydi'], 'rs')}
       <label for="sr">Sabab *</label><input class="in" id="sr" maxlength="300" placeholder="Qisqacha yozing">`, 'red', 'Rad etish'],
-    reject: [`<h3>Mijoz olmadi</h3><div class="sub">Sababi menejerga boradi, so‘rov yopiladi</div>${chips(['Qimmat', 'Mijoz o‘ylab ko‘radi', 'Boshqa joydan oldi'], 'rs')}
-      <label for="sr">Sabab</label><input class="in" id="sr" maxlength="300" placeholder="Qisqacha yozing">`, 'red', 'Rad etish'],
+    // Botdagi savollar bilan bir xil (bot.js → REFUSE_REASONS + «Boshqa sabab»)
+    reject: [`<h3>🚫 Mijoz rad etdi</h3><div class="sub">Sababini tanlang — menejerga boradi, so‘rov yopiladi</div>
+      <div class="stk rsn" style="margin-top:12px">${['Narx qimmat', 'Muddati uzoq', 'Boshqa joydan olindi', 'Fikridan qaytdi'].map((x) => `<button type="button" class="btn gh" data-rs="${x}">${x}</button>`).join('')}
+      <button type="button" class="btn gh" data-rsother>✍️ Boshqa sabab</button></div>
+      <div id="rsbox" hidden><label for="sr">Sababni yozing *</label><input class="in" id="sr" maxlength="300" placeholder="Qisqacha yozing"></div>`, 'red', 'Rad etish'],
     reopen: [`<h3>🔁 Narx qoniqtirmadi</h3><div class="sub">So‘rov menejerga qaytadi, qayta narx beradi</div>
       <label for="sn">Izoh</label><input class="in" id="sn" maxlength="500" placeholder="Masalan: mijoz 14 mln gacha tayyor">`, 'pri', 'Menejerga qaytarish'],
     buy: [`<h3>✅ Sotib olish</h3><p style="font-size:14.5px">Mijoz mahsulotni oladi. Menejerga xabar boradi — u tasdiqlab, «Sotib olishda» ga o‘tkazadi.</p>`, 'grn', 'Sotib olish'],
@@ -317,7 +320,8 @@ async function confirmSheet() {
       return act('branch', { branch: v('sb') }, 'Kartochka «Boshqa filialda bor» ga o‘tdi');
     case 'decline': if (!v('sr')) return err('Sababini yozing');
       return act('decline', { reason: v('sr') }, 'So‘rov rad etildi');
-    case 'reject': return act('reject', { reason: v('sr') }, 'So‘rov yopildi, menejerga xabar ketdi');
+    case 'reject': if (!v('sr')) return err('Sababni tanlang yoki yozing');
+      return act('reject', { reason: v('sr') }, 'So‘rov yopildi, menejerga xabar ketdi');
     case 'reopen': return act('reopen', { note: v('sn') }, 'So‘rov menejerga qaytdi');
     case 'buy': return act('buy', {}, 'Menejerga «sotib olinsin» xabari ketdi');
     case 'purchased': return act('purchased', {}, 'Sotib olindi deb belgilandi');
@@ -391,13 +395,23 @@ document.addEventListener('click', async (e) => {
   if (d.a) {
     if (d.a === 'accept') return act('accept', {}, 'Qabul qilindi — endi narx bering');
     if (d.a === 'confirm') return act('confirm', {}, 'Kartochka «Sotib olishda» ga o‘tdi');
-    S.sheet = d.a; render(); setTimeout(() => document.querySelector('.sheet .in')?.focus(), 50); return;
+    S.sheet = d.a; render(); if (d.a !== 'reject') setTimeout(() => document.querySelector('.sheet .in')?.focus(), 50); return;
   }
   if ('close' in d) { S.sheet = null; return render(); }
   if ('ok' in d) { t.disabled = true; const ok = await confirmSheet(); if (!ok) t.disabled = false; return; }
   if (d.eta) { const sc = document.getElementById('sc'); sc.value = sc.value ? `${d.eta}. ${sc.value}` : d.eta; return; }
   if (d.fil) { document.getElementById('sb').value = `${d.fil} filialida bor`; return; }
-  if (d.rs) { document.getElementById('sr').value = d.rs; return; }
+  if (d.rs) {
+    document.getElementById('sr').value = d.rs;
+    document.querySelectorAll('.rsn .btn').forEach((b) => b.classList.toggle('pick', b === t));
+    const se = document.getElementById('serr'); if (se) se.textContent = '';
+    if (S.sheet === 'reject') document.getElementById('rsbox').hidden = true;
+    return;
+  }
+  if ('rsother' in d) {
+    document.querySelectorAll('.rsn .btn').forEach((b) => b.classList.toggle('pick', b === t));
+    const box = document.getElementById('rsbox'); box.hidden = false; const i = document.getElementById('sr'); i.value = ''; i.focus(); return;
+  }
   if (d.q) return sendMsg(d.q);
   if (d.sug) {
     const txt = S.sug[S.id]; delete S.sug[S.id];
