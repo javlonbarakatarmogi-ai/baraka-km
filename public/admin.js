@@ -484,14 +484,16 @@ function userForm(u = {}) {
     <div class="row3">
       <div><label>Ism-familiya *</label><input name="name" required maxlength="200" value="${esc(u.name)}"></div>
       <div><label>Roli *</label><select name="role">${Object.entries(ROLE_CHOICES).map(([v, t]) => `<option value="${v}" ${v === role ? 'selected' : ''}>${t}</option>`).join('')}</select></div>
-      <div class="branch-field" ${isSellerLike(role) ? '' : 'hidden'}><label>Filial *</label><input name="branch" maxlength="100" value="${esc(u.branch)}" placeholder="F1" list="branches"></div>
+      <div class="branch-field"><label>Ish joyi<span class="req">${isSellerLike(role) ? ' *' : ''}</span></label><input name="branch" maxlength="100" value="${esc(u.branch)}" placeholder="F1 yoki Asosiy ofis" list="branches"></div>
       <div><label>Login${u.id ? ' *' : ''}</label><input name="login" maxlength="40" value="${esc(u.login)}" placeholder="${u.id ? '' : 'bo‘sh qolsa familiyadan yasaladi'}" autocapitalize="none" spellcheck="false"></div>
-      ${u.id ? '' : '<div><label>Parol</label><input name="password" maxlength="100" placeholder="bo‘sh qolsa avtomatik beriladi" autocomplete="new-password"></div>'}
+      ${u.id ? '<div><label>Yangi parol</label><input name="password" maxlength="100" placeholder="bo‘sh qolsa — o‘zgarmaydi" autocomplete="new-password"></div>'
+    : '<div><label>Parol</label><input name="password" maxlength="100" placeholder="bo‘sh qolsa avtomatik beriladi" autocomplete="new-password"></div>'}
     </div>`;
 }
 
 function renderUsers() {
-  const branches = [...new Set(A.users.map((u) => u.branch).filter(Boolean))].sort();
+  // «Asosiy ofis» doim ro'yxatda birinchi, keyin xodimlarda bor filiallar (F1, F2…)
+  const branches = ['Asosiy ofis', ...[...new Set(A.users.map((u) => u.branch).filter(Boolean))].filter((x) => x !== 'Asosiy ofis').sort((x, y) => x.localeCompare(y, 'uz', { numeric: true }))];
   const row = (u) => {
     if (A.editingId === u.id) {
       return `<tr class="editing"><td colspan="7"><form class="edit-user" data-id="${u.id}">${userForm(u)}
@@ -523,13 +525,13 @@ function renderUsers() {
     </details>
     ${noPass ? `<div class="notice">${noPass} ta xodimga hali parol berilmagan — ular tizimga kira olmaydi. «Parol berish» tugmasini bosing.</div>` : ''}
     <div class="panel flush"><div class="table-wrap"><table class="grid">
-      <thead><tr><th>Ism-familiya</th><th>Roli</th><th>Filial</th><th>Login</th><th>Parol</th><th>Holat</th><th></th></tr></thead>
+      <thead><tr><th>Ism-familiya</th><th>Roli</th><th>Ish joyi</th><th>Login</th><th>Parol</th><th>Holat</th><th></th></tr></thead>
       <tbody>${A.users.map(row).join('')}</tbody>
     </table></div></div>`;
 
-  // Rol "sotuvchi" bo'lsa — filial maydoni ko'rinadi
+  // Ish joyi sotuvchi va unga tenglar uchun majburiy (*), boshqalar uchun ixtiyoriy
   body().querySelectorAll('select[name=role]').forEach((s) => s.addEventListener('change', () => {
-    s.closest('form').querySelector('.branch-field').hidden = !isSellerLike(s.value);
+    s.closest('form').querySelector('.branch-field .req').textContent = isSellerLike(s.value) ? ' *' : '';
   }));
 
   document.getElementById('new-user').addEventListener('submit', async (e) => {
@@ -547,12 +549,17 @@ function renderUsers() {
   body().querySelector('[data-cancel]')?.addEventListener('click', () => { A.editingId = null; renderUsers(); });
   body().querySelector('.edit-user')?.addEventListener('submit', async (e) => {
     e.preventDefault();
+    const { password, ...data } = Object.fromEntries(new FormData(e.target));
+    const id = e.target.dataset.id;
     try {
-      await call('POST', `/api/admin/users/${e.target.dataset.id}`, Object.fromEntries(new FormData(e.target)));
+      await call('POST', `/api/admin/users/${id}`, data);
+      // Yangi parol yozilgan bo'lsa — alohida o'rnatiladi (xodimning sayt va Telegram kirishlari yopiladi)
+      const set = password.trim() ? await call('POST', `/api/admin/users/${id}/password`, { password: password.trim() }) : null;
       A.editingId = null;
       A.users = await call('GET', '/api/admin/users');
       renderUsers();
-      toast('Saqlandi');
+      if (set) showSecret(A.users.find((x) => x.id === Number(id)), set.password, 'Saqlandi, yangi parol o‘rnatildi');
+      else toast('Saqlandi');
     } catch (err) { toast(err.message, true); }
   });
 

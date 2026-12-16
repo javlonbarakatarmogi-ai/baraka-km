@@ -270,11 +270,12 @@ async function validateUser(db, body, existing) {
   const loginName = text(body.login ?? existing?.login ?? '', 100).toLowerCase();
   if (!name) throw new HttpError(400, 'Ism-familiyani yozing');
   if (!ROLES.includes(role)) throw new HttpError(400, 'Rolni tanlang');
-  if (role === 'seller' && !branch) throw new HttpError(400, 'Sotuvchi uchun filialni yozing');
+  if (role === 'seller' && !branch) throw new HttpError(400, 'Ish joyini yozing (masalan: F1 yoki Asosiy ofis)');
   if (!/^[a-z0-9._-]{3,40}$/.test(loginName)) throw new HttpError(400, 'Login: kamida 3 ta lotin harf yoki raqam (bo‘sh joysiz)');
   const clash = await one(db, 'SELECT id FROM users WHERE login = ? AND id != ?', loginName, existing?.id ?? -1);
   if (clash) throw new HttpError(409, `«${loginName}» logini band. Boshqasini tanlang`);
-  return { name, role, position, branch: role === 'seller' ? branch : null, login: loginName };
+  // Ish joyi (filial yoki «Asosiy ofis»): sotuvchi va unga tenglar uchun majburiy, boshqalar uchun ixtiyoriy
+  return { name, role, position, branch, login: loginName };
 }
 
 function checkPasswordRules(p) {
@@ -438,6 +439,18 @@ async function api(c, method, path, body, user, query) {
     return { requests: await myRequests(db, user), notifications: await notifications(db, user, query) };
   }
   if (method === 'GET' && path === '/api/push/key') return { key: b64url((await vapid(db)).pub) };
+  // Shu qurilma bildirishnomaga ulanganmi (va shu xodimga bog'langanmi)
+  if (method === 'POST' && path === '/api/push/status') {
+    const row = await one(db, 'SELECT user_id FROM push_subscriptions WHERE endpoint = ?', text(body.endpoint, 1000));
+    return { linked: !!row && row.user_id === user.id, other: !!row && row.user_id !== user.id };
+  }
+  // «Sinov bildirishnomasi»: o'ziga xabar — telefonga push kelishini tekshirish uchun
+  if (method === 'POST' && path === '/api/push/test') {
+    await run(db, 'INSERT INTO notifications (user_id, request_id, title, body) VALUES (?, NULL, ?, ?)', user.id, '🔔 Sinov bildirishnomasi', 'Bildirishnomalar ishlayapti ✓');
+    const n = (await one(db, 'SELECT COUNT(*) AS n FROM push_subscriptions WHERE user_id = ?', user.id)).n;
+    await sendPush(c, user.id);
+    return { devices: n };
+  }
   if (method === 'POST' && path === '/api/push/subscribe') {
     const endpoint = text(body.endpoint, 1000);
     if (!/^https:\/\//.test(endpoint)) throw new HttpError(400, 'Noto‘g‘ri obuna');

@@ -19,9 +19,11 @@ self.addEventListener('push', (event) => {
       items = await res.json();
     } catch { /* tarmoq yo'q — umumiy xabar ko'rsatamiz */ }
 
-    // Ilova ochiq va ko'rinib turgan bo'lsa — u o'zi ovoz va xabar beradi, takrorlamaymiz
+    // Ilova ochiq va ko'rinib turgan bo'lsa — u o'zi ovoz va xabar beradi, takrorlamaymiz.
+    // iPhone/iPad bundan mustasno: u yerda har bir push bildirishnoma ko'rsatishi shart, aks holda
+    // iOS bir necha «jim» pushdan keyin obunani bekor qiladi va bildirishnomalar butunlay to'xtaydi.
     const windows = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
-    if (windows.some((w) => w.visibilityState === 'visible')) return;
+    if (!/iPhone|iPad|iPod/.test(self.navigator.userAgent) && windows.some((w) => w.visibilityState === 'visible')) return;
 
     if (!items.length) items = [{ title: 'BARAKA KM', body: 'Yangi xabar bor', request_id: null }];
     for (const n of items.reverse()) {

@@ -453,7 +453,13 @@ async function refresh() {
       stamp = v;
     } catch { /* */ }
   }, STAMP_MS);
-  document.addEventListener('visibilitychange', () => { if (!document.hidden) { lastPoll = Date.now(); refresh(); } });
+  // Ilova qayta ochilganda: shu qurilmaning bildirishnoma obunasi hozirgi xodimga bog'langanini yangilaymiz
+  let lastSync = 0;
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) return;
+    lastPoll = Date.now(); refresh();
+    if (state.user && state.user.role !== 'admin' && Date.now() - lastSync > 60000) { lastSync = Date.now(); syncPush().then(renderNotifyControls); }
+  });
   if (!session.token) return renderLogin();
   try {
     await startSession(await call('GET', '/api/me'));

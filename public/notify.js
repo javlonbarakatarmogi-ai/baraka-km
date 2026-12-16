@@ -48,8 +48,11 @@ const keyToBytes = (b64) => {
 };
 
 // Shu qurilmani hozirgi xodimga push uchun bog'lash
+// Oxirgi obuna xatosi (mobil ilova «Profil»da ko'rsatadi)
+export let pushError = '';
 export async function syncPush() {
   pushActive = false;
+  pushError = '';
   if (permissionState() !== 'granted' || !registration || !('PushManager' in window)) return;
   try {
     await navigator.serviceWorker.ready;
@@ -63,6 +66,7 @@ export async function syncPush() {
   } catch (err) {
     // Push xizmati bo'lmasa ham, ilova ochiq turganda tizim xabarlari baribir ishlaydi
     console.warn('Push obunasi bo‘lmadi:', err);
+    pushError = String(err?.message || err);
   }
 }
 

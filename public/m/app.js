@@ -5,7 +5,7 @@
 import { call, esc, money, toast, session, setUnauthorizedHandler, roleText } from '../lib.js';
 import { etaFor } from '../eta.js';
 import { renderBoard, boardBusy } from '../board.js';
-import { initServiceWorker, permissionState, enableNotifications, syncPush, currentEndpoint, canInstall, install, onNotifyChange } from '../notify.js';
+import { initServiceWorker, permissionState, enableNotifications, syncPush, currentEndpoint, canInstall, install, onNotifyChange, pushError } from '../notify.js';
 
 const $app = document.getElementById('app');
 const S = {
@@ -108,7 +108,7 @@ function mountBoard() {
   const keep = el.querySelector('.kboard')?.scrollLeft || S.boardScroll || 0;
   renderBoard(el, S.reqs, {
     role: S.user.role, showTimes: false, ui: S.boardUi,
-    hint: 'Kartani bosib turing va boshqa ustunga suring — yoki «➜ Ko‘chirish». Kartani bossangiz — to‘liq ochiladi.',
+    hint: 'Kartani boshqa ustunga o‘tkazish — «➜ Ko‘chirish» tugmasi. Kartani bossangiz — to‘liq ochiladi.',
     reload: () => refresh(true),
     onOpen: (id) => { S.boardScroll = el.querySelector('.kboard')?.scrollLeft || 0; go('detail', { id }); },
     onChat: (id) => { S.boardScroll = el.querySelector('.kboard')?.scrollLeft || 0; go('chat', { id }); },
@@ -246,7 +246,11 @@ function vMe() {
     <div class="prof"><div class="av">${esc(u.name[0] || '?')}</div><div style="font-weight:800;font-size:17px">${esc(u.name)}</div>
       <div style="color:var(--mut);font-size:13.5px">${esc(roleText(u))}${u.branch ? ' · ' + esc(u.branch) : ''}</div></div>
     <div class="sect">Bildirishnomalar</div>
-    <div class="det"><div class="kv"><span>Holati</span>${pushRow}</div><div class="kv"><span>Ilova</span><b>${standalone ? 'Bosh ekranga o‘rnatilgan ✓' : 'Brauzerda ochiq'}</b></div></div>
+    <div class="det"><div class="kv"><span>Ruxsat</span>${pushRow}</div>
+      <div class="kv"><span>Serverga ulangan</span><b id="pushlink">${p === 'granted' ? 'tekshirilmoqda…' : '—'}</b></div>
+      <div class="kv"><span>Ilova</span><b>${standalone ? 'Bosh ekranga o‘rnatilgan ✓' : 'Brauzerda ochiq'}</b></div>
+      ${pushError ? `<div class="kv"><span>Xato</span><b style="color:var(--red)">${esc(pushError)}</b></div>` : ''}</div>
+    ${p === 'granted' ? '<button class="btn gh" data-pushtest style="margin-bottom:8px">🔔 Sinov bildirishnomasi yuborish</button>' : ''}
     ${p === 'default' ? '<button class="btn gold" data-enable style="margin-bottom:8px">🔔 Bildirishnomalarni yoqish</button>' : ''}
     ${canInstall() ? '<button class="btn gh" data-install style="margin-bottom:8px">⬇ Telefonga o‘rnatish</button>' : ''}
     ${!standalone ? `<div class="sect">${ios ? 'iPhone’da o‘rnatish' : 'Telefonga o‘rnatish'}</div><div class="det" style="font-size:14px;line-height:1.6">${ios
@@ -254,6 +258,16 @@ function vMe() {
       : 'Chrome’da ⋮ menyu → «Ilovani o‘rnatish» yoki «Bosh ekranga qo‘shish». Keyin bildirishnomalarni yoqing.'}</div>` : ''}
     <a class="btn gh" href="https://baraka-km.baraka-dev.workers.dev" style="margin-top:14px;text-decoration:none">🖥 Saytning kompyuter versiyasi</a>
     <button class="btn red" data-logout style="margin-top:8px">Chiqish</button></div>` + nav();
+}
+// Profil: shu telefon serverda hozirgi xodimga bog'langanmi
+async function checkPushLink() {
+  const el = document.getElementById('pushlink'); if (!el) return;
+  const ep = await currentEndpoint();
+  if (!ep) { el.textContent = 'Yo‘q ✗'; el.style.color = 'var(--red)'; return; }
+  try {
+    const st = await call('POST', '/api/push/status', { endpoint: ep });
+    el.textContent = st.linked ? 'Ha ✓' : 'Yo‘q ✗'; el.style.color = st.linked ? 'var(--green)' : 'var(--red)';
+  } catch { el.textContent = '—'; }
 }
 function vAdmin() {
   return testbar + top('BARAKA KM', esc(S.user.name)) + `<div class="body"><div class="det" style="font-size:14.5px;line-height:1.6">
@@ -297,6 +311,7 @@ function render() {
   const v = { list: vList, new: vNew, detail: vDetail, chat: vChat, notes: vNotes, me: vMe }[S.view] || vList;
   $app.innerHTML = v() + sheet();
   if (S.view === 'list') mountBoard();
+  if (S.view === 'me') checkPushLink();
   if (S.view === 'chat') { const cb = document.getElementById('cb'); if (cb) window.scrollTo(0, document.body.scrollHeight); }
 }
 const busy = () => S.sheet || S.view === 'new' || S.view === 'chat' || (S.view === 'list' && boardBusy());
@@ -441,6 +456,13 @@ document.addEventListener('click', async (e) => {
   if ('sendNew' in d) return sendNew();
   if ('enable' in d) { const p = await enableNotifications(); toast(p === 'granted' ? 'Bildirishnomalar yoqildi' : 'Ruxsat berilmadi — telefon sozlamalarida ruxsat bering', p !== 'granted'); return render(); }
   if ('install' in d) { await install(); return render(); }
+  if ('pushtest' in d) {
+    t.disabled = true;
+    await syncPush();
+    try { const { devices } = await call('POST', '/api/push/test'); toast(devices ? `Yuborildi — ${devices} ta qurilmaga. Ilovani yopib kuting` : 'Bu telefon ulanmagan — ilovani yopib qayta oching', !devices); }
+    catch (err) { toast(err.message, true); }
+    t.disabled = false; return checkPushLink();
+  }
   if ('logout' in d) {
     try { await call('POST', '/api/logout', { endpoint: await currentEndpoint() }); } catch { /* */ }
     session.token = null; S.user = null; return render();
@@ -524,7 +546,14 @@ onNotifyChange(() => { if (S.view === 'me') render(); });
     try { const { v } = await call('GET', '/api/stamp'); if (stamp != null && v !== stamp) { last = Date.now(); refresh(); } stamp = v; } catch { /* */ }
     if (S.view === 'chat' && S.id) loadExtras(S.id); // chatda: har 3 soniyada yangi xabarlar
   }, 3000);
-  document.addEventListener('visibilitychange', () => { if (!document.hidden) { last = Date.now(); refresh(); try { navigator.clearAppBadge?.(); } catch { /* */ } } });
+  let lastSync = 0;
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) return;
+    last = Date.now(); refresh();
+    try { navigator.clearAppBadge?.(); } catch { /* */ }
+    // Ilova ochilganda obunani qayta bog'laymiz (iOS obunani almashtirgan bo'lishi yoki boshqa xodim kirgan bo'lishi mumkin)
+    if (S.user && S.user.role !== 'admin' && Date.now() - lastSync > 60000) { lastSync = Date.now(); syncPush().then(() => S.view === 'me' && render()); }
+  });
   if (!session.token) return render();
   try { await start(await call('GET', '/api/me')); } catch { session.token = null; render(); }
 })();

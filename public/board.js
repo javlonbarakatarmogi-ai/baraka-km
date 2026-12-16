@@ -170,7 +170,6 @@ function bind() {
   });
   const byId = (id) => B.list.find((r) => r.id === Number(id));
   el.querySelectorAll('[data-card]').forEach((c) => c.addEventListener('click', (e) => {
-    if (Date.now() < suppressClickUntil) return; // barmoq bilan surib bo'lingandan keyingi «bosish» emas
     if (e.target.closest('button:not(.kc-dots)')) return;
     const id = Number(c.dataset.card);
     if (B.onOpen && !e.target.closest('.kc-dots')) return B.onOpen(id);
@@ -183,8 +182,6 @@ function bind() {
   el.querySelectorAll('[data-buy]').forEach((b) => b.addEventListener('click', () => ask(byId(b.dataset.buy), 'buy')));
   el.querySelectorAll('[data-move]').forEach((b) => b.addEventListener('click', () => pickTarget(byId(b.dataset.move))));
   el.querySelectorAll('[data-chat]').forEach((b) => b.addEventListener('click', () => (B.onChat ? B.onChat(Number(b.dataset.chat)) : openChat(byId(b.dataset.chat)))));
-  // Telefon/planshet: kartani barmoq bilan bosib turib boshqa ustunga surish (HTML5 surish sensorli ekranda ishlamaydi)
-  el.querySelectorAll('.kcard[draggable]').forEach((c) => c.addEventListener('touchstart', (e) => touchDrag(e, c, byId), { passive: true }));
 
   // Sichqoncha bilan surish (kompyuter). Telefonda — «Ko‘chirish» tugmasi.
   let dragged = null;
@@ -217,75 +214,6 @@ function bind() {
       if (dragged && col.classList.contains('drop-ok')) startMove(dragged, col.dataset.col);
     });
   });
-}
-
-// ---------- Barmoq bilan surish (sensorli ekran) ----------
-// Kartani ~0,35 soniya bosib turilsa — surish boshlanadi (undan oldin barmoq siljisa — bu oddiy aylantirish).
-// Karta nusxasi barmoq ortidan yuradi, mos ustunlar ajratiladi, ekran chetida doska o'zi suriladi.
-let suppressClickUntil = 0;
-function touchDrag(e, card, byId) {
-  if (e.touches.length !== 1 || e.target.closest('button, a, input, select')) return;
-  const t0 = e.touches[0];
-  let x = t0.clientX, y = t0.clientY, ghost = null, over = null, scrollTimer = null, active = false;
-  const board = B.el.querySelector('.kboard');
-  const cols = () => B.el.querySelectorAll('[data-col]');
-  const cancelEarly = (ev) => { const t = ev.touches[0]; if (Math.hypot(t.clientX - x, t.clientY - y) > 10) cleanup(); };
-  const hold = setTimeout(start, 350);
-  card.addEventListener('touchmove', cancelEarly, { passive: true });
-  card.addEventListener('touchend', cleanup, { once: true });
-  card.addEventListener('touchcancel', cleanup, { once: true });
-
-  function start() {
-    card.removeEventListener('touchmove', cancelEarly);
-    const r = byId(card.dataset.card);
-    if (!r) return cleanup();
-    active = true; busy = true;
-    const ok = targetsFor(B.role, r);
-    cols().forEach((col) => col.classList.add(ok.includes(col.dataset.col) ? 'drop-ok' : 'drop-no'));
-    const rect = card.getBoundingClientRect();
-    ghost = card.cloneNode(true);
-    ghost.className = 'kcard kghost';
-    Object.assign(ghost.style, { position: 'fixed', left: `${rect.left}px`, top: `${rect.top}px`, width: `${rect.width}px`, zIndex: 50, pointerEvents: 'none' });
-    ghost.dataset.dx = x - rect.left; ghost.dataset.dy = y - rect.top;
-    B.el.appendChild(ghost); // doska ichida — uslublari saqlanadi
-    card.classList.add('dragging');
-    board.style.scrollSnapType = 'none'; // surish paytida ustunlarga «yopishish» xalaqit bermasin
-    try { navigator.vibrate?.(30); } catch { /* */ }
-    document.addEventListener('touchmove', move, { passive: false });
-    document.addEventListener('touchend', drop, { once: true });
-    document.addEventListener('touchcancel', cleanup, { once: true });
-    // Ekran chetida: doska o'zi chapga/o'ngga suriladi
-    scrollTimer = setInterval(() => {
-      if (x < 36) board.scrollLeft -= 9; else if (x > innerWidth - 36) board.scrollLeft += 9;
-      if (y < 90) scrollBy(0, -12); else if (y > innerHeight - 90) scrollBy(0, 12);
-    }, 16);
-  }
-  function move(ev) {
-    ev.preventDefault();
-    x = ev.touches[0].clientX; y = ev.touches[0].clientY;
-    ghost.style.left = `${x - ghost.dataset.dx}px`; ghost.style.top = `${y - ghost.dataset.dy}px`;
-    // Ustun barmoq turgan gorizontal joy bo'yicha topiladi (bo'sh ustunning pasti ham hisob)
-    const col = [...cols()].find((c) => { const q = c.getBoundingClientRect(); return x >= q.left && x <= q.right && y >= q.top; });
-    if (col !== over) { over?.classList.remove('drop-over'); over = col?.classList.contains('drop-ok') ? col : null; over?.classList.add('drop-over'); }
-  }
-  function drop() {
-    const target = over?.dataset.col;
-    const r = byId(card.dataset.card);
-    cleanup();
-    suppressClickUntil = Date.now() + 400;
-    if (target && r) startMove(r, target);
-  }
-  function cleanup() {
-    clearTimeout(hold); clearInterval(scrollTimer);
-    card.removeEventListener('touchmove', cancelEarly);
-    document.removeEventListener('touchmove', move);
-    ghost?.remove(); ghost = null;
-    if (board) board.style.scrollSnapType = '';
-    card.classList.remove('dragging');
-    cols().forEach((col) => col.classList.remove('drop-ok', 'drop-no', 'drop-over'));
-    if (active && !document.querySelector('.kmodal[open]')) busy = false;
-    active = false;
-  }
 }
 
 // ---------- Chat: so'rov bo'yicha sotuvchi ↔ menejer yozishmasi (mobil ilova bilan umumiy) ----------
