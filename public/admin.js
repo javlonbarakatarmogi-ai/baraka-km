@@ -484,7 +484,7 @@ function userForm(u = {}) {
     <div class="row3">
       <div><label>Ism-familiya *</label><input name="name" required maxlength="200" value="${esc(u.name)}"></div>
       <div><label>Roli *</label><select name="role">${Object.entries(ROLE_CHOICES).map(([v, t]) => `<option value="${v}" ${v === role ? 'selected' : ''}>${t}</option>`).join('')}</select></div>
-      <div class="branch-field"><label>Ish joyi<span class="req">${isSellerLike(role) ? ' *' : ''}</span></label><input name="branch" maxlength="100" value="${esc(u.branch)}" placeholder="F1 yoki Asosiy ofis" list="branches"></div>
+      <div class="branch-field"><label>Ish joyi<span class="req-mark">${isSellerLike(role) ? ' *' : ''}</span></label><input name="branch" maxlength="100" value="${esc(u.branch)}" placeholder="F1 yoki Asosiy ofis" list="branches"></div>
       <div><label>Login${u.id ? ' *' : ''}</label><input name="login" maxlength="40" value="${esc(u.login)}" placeholder="${u.id ? '' : 'bo‘sh qolsa familiyadan yasaladi'}" autocapitalize="none" spellcheck="false"></div>
       ${u.id ? '<div><label>Yangi parol</label><input name="password" maxlength="100" placeholder="bo‘sh qolsa — o‘zgarmaydi" autocomplete="new-password"></div>'
     : '<div><label>Parol</label><input name="password" maxlength="100" placeholder="bo‘sh qolsa avtomatik beriladi" autocomplete="new-password"></div>'}
@@ -531,7 +531,7 @@ function renderUsers() {
 
   // Ish joyi sotuvchi va unga tenglar uchun majburiy (*), boshqalar uchun ixtiyoriy
   body().querySelectorAll('select[name=role]').forEach((s) => s.addEventListener('change', () => {
-    s.closest('form').querySelector('.branch-field .req').textContent = isSellerLike(s.value) ? ' *' : '';
+    s.closest('form').querySelector('.branch-field .req-mark').textContent = isSellerLike(s.value) ? ' *' : '';
   }));
 
   document.getElementById('new-user').addEventListener('submit', async (e) => {
