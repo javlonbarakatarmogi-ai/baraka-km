@@ -100,7 +100,7 @@ function pushBanner() {
 // Telefonda: ustunlar chapga-o'ngga suriladi, kartani bosib turib boshqa ustunga sudraladi yoki «➜ Ko‘chirish».
 function vList() {
   return testbar + top(isCm() ? 'So‘rovlar' : 'Mening so‘rovlarim', `${esc(S.user.name)} · ${esc(roleText(S.user))}${S.user.branch ? ' · ' + esc(S.user.branch) : ''}`) +
-    `<div class="body">${pushBanner()}<div class="mboard" id="mboard"></div></div>` + nav();
+    `<div class="body listbody">${pushBanner()}<div class="mboard" id="mboard"></div></div>` + nav();
 }
 S.boardUi = { open: new Set(), more: new Set(), date: '', branch: '' };
 function mountBoard() {
