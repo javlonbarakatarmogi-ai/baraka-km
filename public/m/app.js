@@ -4,6 +4,7 @@
 
 import { call, esc, money, toast, session, setUnauthorizedHandler, roleText } from '../lib.js';
 import { etaFor } from '../eta.js';
+import { renderBoard, boardBusy } from '../board.js';
 import { initServiceWorker, permissionState, enableNotifications, syncPush, currentEndpoint, canInstall, install, onNotifyChange } from '../notify.js';
 
 const $app = document.getElementById('app');
@@ -94,15 +95,26 @@ function pushBanner() {
   if (p === 'denied') return '<div class="alert">🔕 Bildirishnomalar bloklangan: telefon Sozlamalari → KM test → Bildirishnomalar → ruxsat bering</div>';
   return '';
 }
+// So'rovlar — saytdagi Doskaning o'zi (public/board.js): ustunlar, kartalar, surish qoidalari va savollar bir xil.
+// Telefonda: ustunlar chapga-o'ngga suriladi, kartani bosib turib boshqa ustunga sudraladi yoki «➜ Ko‘chirish».
 function vList() {
-  if (!S.tab || !COLS.some((c) => c.id === S.tab)) S.tab = (isCm() ? COLS.find((c) => c.id === 'new') : COLS.find((c) => c.id === 'priced' && S.reqs.some(c.f))) ?.id || 'new';
-  const tab = COLS.find((c) => c.id === S.tab);
-  const items = S.reqs.filter(tab.f);
   return testbar + top(isCm() ? 'So‘rovlar' : 'Mening so‘rovlarim', `${esc(S.user.name)} · ${esc(roleText(S.user))}${S.user.branch ? ' · ' + esc(S.user.branch) : ''}`) +
-    `<div class="body">${pushBanner()}
-    <div class="chips kchips">${COLS.map((c) => `<button class="chip kchip ${c.id === tab.id ? 'on' : ''}" style="--col:${c.color}" data-tab="${c.id}">${c.t} <b>${S.reqs.filter(c.f).length}</b></button>`).join('')}</div>
-    <div class="kcol-h" style="--col:${tab.color}"><span>${tab.t}</span><b>${items.length}</b></div>
-    ${items.length ? items.map(card).join('') : `<div class="empty">Bu ustunda hozircha so‘rov yo‘q${!isCm() ? '<br><br>Pastdagi sariq <b>+</b> tugmasi bilan yangi so‘rov yuboring' : ''}</div>`}</div>` + nav();
+    `<div class="body">${pushBanner()}<div class="mboard" id="mboard"></div></div>` + nav();
+}
+S.boardUi = { open: new Set(), more: new Set(), date: '', branch: '' };
+function mountBoard() {
+  const el = document.getElementById('mboard');
+  if (!el) return;
+  const keep = el.querySelector('.kboard')?.scrollLeft || S.boardScroll || 0;
+  renderBoard(el, S.reqs, {
+    role: S.user.role, showTimes: false, ui: S.boardUi,
+    hint: 'Kartani bosib turing va boshqa ustunga suring — yoki «➜ Ko‘chirish». Kartani bossangiz — to‘liq ochiladi.',
+    reload: () => refresh(true),
+    onOpen: (id) => { S.boardScroll = el.querySelector('.kboard')?.scrollLeft || 0; go('detail', { id }); },
+    onChat: (id) => { S.boardScroll = el.querySelector('.kboard')?.scrollLeft || 0; go('chat', { id }); },
+  });
+  const kb = el.querySelector('.kboard');
+  if (kb) { kb.scrollLeft = keep; kb.addEventListener('scroll', () => { S.boardScroll = kb.scrollLeft; }, { passive: true }); }
 }
 
 // ---------- Yangi so'rov (sotuvchi) ----------
@@ -284,9 +296,10 @@ function render() {
   if (S.user.role === 'admin') { $app.innerHTML = vAdmin(); return; }
   const v = { list: vList, new: vNew, detail: vDetail, chat: vChat, notes: vNotes, me: vMe }[S.view] || vList;
   $app.innerHTML = v() + sheet();
+  if (S.view === 'list') mountBoard();
   if (S.view === 'chat') { const cb = document.getElementById('cb'); if (cb) window.scrollTo(0, document.body.scrollHeight); }
 }
-const busy = () => S.sheet || S.view === 'new' || S.view === 'chat';
+const busy = () => S.sheet || S.view === 'new' || S.view === 'chat' || (S.view === 'list' && boardBusy());
 
 async function go(view, extra = {}) {
   Object.assign(S, { view, sheet: null }, extra);

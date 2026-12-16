@@ -1,0 +1,123 @@
+/* Saytdagi Doska (public/board.js) — mobil ilovada. Saytning public/style.css dagi qoidalaridan olingan,
+   faqat .mboard (doska) va .kmodal (savollar oynasi) ichida ishlaydi. Telefon uchun moslashlar — pastda. */
+:root { --navy-700: #0a3591; --navy-900: #011847; --navy-50: #eef2fb; --navy-100: #dde5f6; --card: #fff; --text: #0f1b3d; --muted: #66708a;
+  --line-soft: #eef1f6; --red-50: #fbe9e9; --amber: #a86a00; --radius-sm: 10px; --gold-600: #c99a0e;
+  --shadow: 0 1px 2px rgba(2, 40, 120, .05), 0 6px 20px -10px rgba(2, 40, 120, .14); --ring: 0 0 0 3px rgba(2, 40, 120, .14); }
+.mboard button.btn, .kmodal button.btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+  border: 1px solid transparent; border-radius: var(--radius-sm); padding: 11px 18px;
+  font: inherit; font-weight: 650; cursor: pointer; letter-spacing: .01em;
+  background: linear-gradient(180deg, var(--navy-700), var(--navy)); color: #fff;
+  box-shadow: 0 1px 2px rgba(2, 40, 120, .25), 0 4px 12px -6px rgba(2, 40, 120, .5);
+  transition: transform .08s, box-shadow .15s, filter .15s;
+}
+.mboard button.btn:hover, .kmodal button.btn:hover { filter: brightness(1.08); }
+.mboard button.btn:active, .kmodal button.btn:active { transform: translateY(1px); }
+.mboard button.btn:focus-visible, .kmodal button.btn:focus-visible { outline: none; box-shadow: var(--ring); }
+.mboard button.btn:disabled, .kmodal button.btn:disabled { opacity: .5; cursor: default; transform: none; }
+.mboard button.btn.full, .kmodal button.btn.full { width: 100%; margin-top: 18px; padding: 13px; }
+.mboard button.btn.green, .kmodal button.btn.green { background: linear-gradient(180deg, #1c9a69, var(--green)); box-shadow: 0 4px 12px -6px rgba(23, 132, 90, .6); }
+.mboard button.btn.red, .kmodal button.btn.red { background: #fff; color: var(--red); border-color: #e8b4b4; box-shadow: none; }
+.mboard button.btn.red:hover, .kmodal button.btn.red:hover { background: var(--red-50); filter: none; }
+.mboard button.btn.ghost, .kmodal button.btn.ghost { background: rgba(255, 255, 255, .08); color: #fff; border-color: rgba(255, 255, 255, .28); padding: 7px 14px; box-shadow: none; }
+.mboard button.btn.ghost:hover, .kmodal button.btn.ghost:hover { background: rgba(255, 255, 255, .16); filter: none; }
+.mboard button.btn.small, .kmodal button.btn.small { padding: 6px 12px; font-size: 13px; }
+.mboard button.btn.light, .kmodal button.btn.light { background: #fff; color: var(--navy-900); border-color: var(--line); box-shadow: none; }
+.mboard button.btn.light:hover, .kmodal button.btn.light:hover { background: var(--navy-50); border-color: var(--navy-100); filter: none; }
+.mboard .kbadge { display: inline-block; min-width: 26px; text-align: center; padding: 1px 8px; border-radius: 6px; font-size: 13px; font-weight: 700; background: var(--card); border: 1px solid var(--line); color: var(--text); font-variant-numeric: tabular-nums; }
+.mboard .kboard { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(190px, 1fr); gap: 14px; overflow-x: auto; padding-bottom: 8px; align-items: start; }
+.mboard .kcol { min-width: 0; }
+.mboard .kcol header { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 12px 4px 12px; border-top: 3px solid var(--col); margin-bottom: 8px; }
+.mboard .kc-name { font-weight: 800; color: #000; font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mboard .kcol-body { display: flex; flex-direction: column; gap: 10px; }
+.mboard .kempty { color: var(--muted); text-align: center; padding: 18px 0; }
+.mboard .kcard { background: var(--card); border: 1px solid var(--line); border-radius: 8px; box-shadow: var(--shadow); cursor: pointer; transition: border-color .12s; }
+.mboard .kcard:hover { border-color: var(--navy-100); }
+.mboard .kcard > div:not(.kc-foot):not(.kc-more) { padding: 0 14px; }
+.mboard .kc-title { color: #1d4ed8; font-weight: 600; font-size: 14.5px; line-height: 1.35; padding-top: 12px !important; margin-bottom: 4px; }
+.mboard .kc-date { font-size: 12.5px; color: var(--text); }
+.mboard .kc-state { font-size: 12.5px; color: var(--muted); margin-bottom: 3px; }
+.mboard .kc-state .wait { color: var(--amber); font-weight: 600; }
+.mboard .kc-who { font-size: 12.5px; color: #000; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mboard .kc-price { font-size: 13px; font-weight: 700; color: var(--navy-900); margin-top: 3px; }
+.mboard .kc-price span { font-weight: 400; color: var(--muted); }
+.mboard .kc-reason { font-size: 12.5px; color: var(--red); margin-top: 3px; }
+.mboard .kc-branch { font-size: 12.5px; color: #6d28d9; margin-top: 3px; } /* boshqa filialda bor */
+.mboard .kc-chose { font-size: 12.5px; font-weight: 700; color: #b45309; background: #fff7e6; border-radius: 6px; margin: 6px 14px 0 !important; padding: 4px 8px !important; } /* sotuvchi «Sotib olish»ni bosgan */
+.mboard .kc-more { display: none; font-size: 12.5px; color: var(--text); padding: 8px 14px 0; line-height: 1.5; }
+.mboard .kcard.open .kc-more { display: block; }
+.mboard .kc-foot { display: flex; align-items: stretch; justify-content: space-between; border-top: 1px solid var(--line-soft); margin-top: 10px; }
+.mboard .kc-foot span { font-size: 12.5px; color: #000; font-weight: 800; padding: 9px 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mboard .kc-dots { border: 0; border-left: 1px solid var(--line-soft); background: none; color: var(--muted); padding: 0 14px; cursor: pointer; font-size: 14px; letter-spacing: 1px; }
+.mboard .kcard.open .kc-dots { color: var(--navy); }
+.mboard .kmore { align-self: center; }
+.mboard .kc-eta { font-size: 13.5px; font-weight: 800; color: #e5673b; margin-top: 4px; } /* Sotib olishda: kelish sanasi va qolgan kun */
+.mboard .kc-eta.late { color: var(--red); text-decoration: underline wavy; text-underline-offset: 3px; } /* muddat o‘tib ketgan */
+
+/* ---------- Doska: surish va savollar oynasi (board.js) ---------- */
+.mboard .kboard-hint { margin: -6px 0 12px; }
+.mboard .kbar { display: flex; align-items: center; justify-content: space-between; gap: 10px 16px; flex-wrap: wrap; margin: -6px 0 12px; }
+.mboard .kbar .hint { margin: 0; flex: 1 1 320px; }
+.mboard .kbar-tools { display: flex; align-items: center; gap: 8px; margin-left: auto; }
+.mboard .kfilter-wrap { position: relative; display: inline-flex; }
+.mboard .kfilter-wrap input { position: absolute; left: 0; bottom: 0; width: 100%; height: 100%; opacity: 0; border: 0; padding: 0; pointer-events: none; }
+.mboard button.btn.kfilter { display: inline-flex; align-items: center; justify-content: center; gap: 6px; padding: 6px 10px; }
+.mboard .kfilter-wrap select.kbranch-select { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; border: 0; } /* bosilganda filiallar ro'yxati ochiladi */
+.mboard .kdate-chip svg { width: 14px; height: 14px; }
+.mboard .kfound { font-size: 13px; font-weight: 700; color: var(--muted); }
+.mboard button.btn.kfilter.on { background: var(--navy); border-color: var(--navy); color: #fff; }
+.mboard .kdate-chip { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 700; color: var(--navy-900); background: var(--navy-50); border: 1px solid var(--navy-100); border-radius: 999px; padding: 4px 6px 4px 10px; }
+.mboard .kdate-chip button { border: 0; background: none; cursor: pointer; color: var(--muted); font-size: 13px; padding: 0 4px; }
+.mboard .view-switch .hint { margin: 0; }
+.mboard .kcard.movable { cursor: grab; }
+.mboard .kcard.dragging { opacity: .45; }
+.mboard .kcol { border-radius: 10px; transition: background .12s, opacity .12s; }
+.mboard .kcol.drop-ok { background: var(--navy-50); outline: 2px dashed var(--navy-100); outline-offset: 2px; }
+.mboard .kcol.drop-over { background: #dfe8fb; outline-color: var(--navy); }
+.mboard .kcol.drop-no { opacity: .45; }
+.mboard .kc-acts { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 8px; }
+.mboard .kc-acts .btn { padding: 5px 10px; font-size: 12.5px; }
+.kmodal { border: 0; border-radius: 14px; padding: 0; width: min(440px, calc(100vw - 24px)); box-shadow: 0 20px 60px rgba(15, 23, 42, .3); }
+.kmodal::backdrop { background: rgba(15, 23, 42, .45); }
+.kmodal form { padding: 20px 22px; }
+.kmodal h3 { margin: 0 0 4px; font-size: 18px; }
+.kmodal-sub { color: var(--muted); font-size: 13.5px; margin-bottom: 4px; }
+.kmodal-err { margin-top: 10px; padding: 8px 10px; border-radius: 8px; background: #fdecec; color: var(--red); font-size: 13.5px; font-weight: 600; }
+.kmodal .actions { display: flex; gap: 8px; margin-top: 16px; }
+.kmodal-choices { display: flex; flex-direction: column; gap: 8px; margin-top: 12px; }
+.kmodal-choices .btn { justify-content: flex-start; text-align: left; }
+.kmodal-reasons label { display: flex; align-items: center; gap: 8px; font-size: 14px; color: var(--text); font-weight: 500; margin: 6px 0; cursor: pointer; letter-spacing: 0; }
+.kmodal-reasons input { width: auto; margin: 0; }
+.kmodal textarea { min-height: 70px; }
+/* Kartadagi chat tugmasi va chat oynasi (mobil ilova bilan umumiy yozishma) */
+.mboard .kc-chat { border: 0; border-left: 1px solid var(--line-soft); background: none; color: var(--muted); padding: 0 12px; cursor: pointer; font-size: 13px; font-weight: 700; margin-left: auto; }
+.mboard .kc-chat.has { color: var(--navy); }
+.mboard .kc-chat:hover { background: var(--navy-50); }
+.kchat { width: min(520px, calc(100vw - 24px)); }
+.kchat-list { display: flex; flex-direction: column; gap: 6px; max-height: 50vh; min-height: 140px; overflow-y: auto; background: var(--bg); border-radius: 10px; padding: 10px; margin-top: 10px; }
+.kmsg { align-self: flex-start; max-width: 80%; background: #fff; border: 1px solid var(--line); border-radius: 12px 12px 12px 4px; padding: 7px 10px; font-size: 14px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.kmsg.me { align-self: flex-end; background: var(--navy); color: #fff; border-color: var(--navy); border-radius: 12px 12px 4px 12px; }
+.kmsg small { display: block; font-size: 11px; opacity: .7; margin-top: 2px; }
+.kchat-send { display: flex; gap: 8px; margin-top: 10px; }
+.kchat-send input { flex: 1; }
+
+.kmodal label { display: block; font-size: 12px; font-weight: 600; color: var(--muted); margin: 14px 0 6px; }
+.kmodal input, .kmodal select, .kmodal textarea { width: 100%; padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--radius-sm); font: inherit; font-size: 16px; color: inherit; background: #fbfcfe; }
+.kmodal input:focus, .kmodal select:focus, .kmodal textarea:focus { outline: none; border-color: var(--navy); box-shadow: var(--ring); background: #fff; }
+.kmodal .hint, .mboard .hint { font-size: 12px; color: var(--muted); margin-top: 8px; line-height: 1.5; }
+/* mobil ilovaning .btn (to'liq kenglik) qoidasini doska tugmalari uchun bekor qilamiz */
+.mboard .btn, .kmodal .btn { width: auto; min-height: 0; display: inline-flex; }
+
+/* ---------- Telefon uchun ---------- */
+.mboard .kbar { margin: 0 0 10px; }
+.mboard .kbar .hint { flex-basis: 100%; margin: 0; }
+.mboard .kbar-tools { margin-left: 0; flex-wrap: wrap; }
+.mboard .kboard { grid-auto-columns: calc(100vw - 56px); max-width: 100%; gap: 12px; scroll-snap-type: x mandatory; -webkit-overflow-scrolling: touch; margin: 0 -12px; padding: 0 12px 12px; scroll-padding: 0 12px; }
+.mboard .kcol { scroll-snap-align: start; }
+.mboard .kcard { -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }
+.mboard .kc-title { font-size: 15px; }
+.mboard .kc-acts .btn { padding: 8px 12px; font-size: 13.5px; }
+.kghost { box-shadow: 0 18px 40px -12px rgba(1, 24, 71, .55) !important; transform: rotate(2deg) scale(1.02); opacity: .95; background: #fff; border-radius: 8px; }
+.kmodal { max-height: 88vh; }
+.kmodal .actions { flex-wrap: wrap; }
+.kmodal .actions .btn { flex: 1; padding: 12px; }
