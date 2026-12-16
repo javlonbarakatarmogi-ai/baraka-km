@@ -414,13 +414,24 @@ async function api(c, method, path, body, user, query) {
   if (method === 'POST' && path === '/api/push/pending') {
     const sub = await one(db, 'SELECT user_id FROM push_subscriptions WHERE endpoint = ?', text(body.endpoint, 1000));
     if (!sub) return [];
-    // Bir xodimning bir nechta qurilmasi bo'lsa (kompyuter + telefon), boshqa qurilma oldinroq olgan oxirgi 2 daqiqadagi
-    // xabarlar ham beriladi — aks holda ikkinchi qurilmada faqat «Yangi xabar bor» chiqadi
-    const list = await all(db, `SELECT id, title, body, request_id FROM notifications
-                                WHERE user_id = ? AND (pushed = 0 AND created_at >= datetime('now','+5 hours','-1 day')
-                                                       OR created_at >= datetime('now','+5 hours','-2 minutes'))
-                                ORDER BY id DESC LIMIT 5`, sub.user_id);
-    if (list.length) await run(db, `UPDATE notifications SET pushed = 1 WHERE id IN (${list.map(() => '?').join(',')})`, ...list.map((n) => n.id));
+    // Qurilma oxirgi ko'rsatgan bildirishnoma raqamini yuboradi (after) — faqat undan keyingilar beriladi,
+    // shunda eski xabar qayta chiqmaydi. Bir xodimning bir nechta qurilmasi bo'lsa ham har biri o'z hisobini yuritadi.
+    const after = Number(body.after);
+    let list;
+    if (Number.isFinite(after) && after > 0) {
+      list = await all(db, `SELECT id, title, body, request_id FROM notifications
+                            WHERE user_id = ? AND id > ? AND created_at >= datetime('now','+5 hours','-1 day') ORDER BY id DESC LIMIT 5`, sub.user_id, after);
+      // Yangi yo'q (oldingi push ikkalasini olib bo'lgan): eng oxirgisi «again» belgisi bilan — qurilma uni
+      // o'sha joyda jimgina almashtiradi (iPhone har push'da bildirishnoma ko'rsatishni talab qiladi)
+      if (!list.length) list = (await all(db, 'SELECT id, title, body, request_id FROM notifications WHERE user_id = ? AND id <= ? ORDER BY id DESC LIMIT 1', sub.user_id, after)).map((n) => ({ ...n, again: true }));
+    } else {
+      list = await all(db, `SELECT id, title, body, request_id FROM notifications
+                            WHERE user_id = ? AND pushed = 0 AND created_at >= datetime('now','+5 hours','-1 day') ORDER BY id DESC LIMIT 5`, sub.user_id);
+      // boshqa qurilma oldinroq olgan bo'lsa — faqat eng oxirgisi (2 daqiqa ichida)
+      if (!list.length) list = await all(db, `SELECT id, title, body, request_id FROM notifications
+                            WHERE user_id = ? AND created_at >= datetime('now','+5 hours','-2 minutes') ORDER BY id DESC LIMIT 1`, sub.user_id);
+    }
+    if (list.length && !list[0].again) await run(db, `UPDATE notifications SET pushed = 1 WHERE id IN (${list.map(() => '?').join(',')})`, ...list.map((n) => n.id));
     return list;
   }
 

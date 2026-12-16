@@ -87,6 +87,7 @@ function card(r) {
     <div class="kc-foot">${esc(r.category)}</div></button>`;
 }
 function pushBanner() {
+  if (!IS_PHONE) return ''; // kompyuterda bildirishnoma asosiy saytdan
   const p = permissionState();
   const ios = /iphone|ipad|ipod/i.test(navigator.userAgent);
   const standalone = matchMedia('(display-mode: standalone)').matches || navigator.standalone;
@@ -177,7 +178,7 @@ function vDetail() {
   if (r.status === 'buy' && r.confirmed) info += `<div class="note" style="background:var(--o50);color:var(--orange)">🛒 Sotib olish jarayonida · filial: ${esc(r.branch)}</div>`;
   if (r.reopen_count && r.status === 'new') info += `<div class="note" style="background:var(--g50);color:#6f5200">🔁 Sotuvchi narxdan qoniqmadi${r.prev_price ? ` (oldingi: ${money(r.prev_price)})` : ''}${r.reopen_note ? `<small>${esc(r.reopen_note)}</small>` : ''}</div>`;
   if (!cm) {
-    if (r.status === 'priced') btns = `<button class="btn grn" data-a="buy">✅ Mijoz oladi — Sotib olish</button>
+    if (r.status === 'priced') btns = `<button class="btn grn" data-a="buy">✅ Mijoz sotib olishga rozi</button>
       <button class="btn red" data-a="reject">🚫 Mijoz rad etdi</button>`;
     if (r.status === 'new') btns = `<button class="btn red" data-a="reject">🚫 Mijoz rad etdi</button>`;
   } else {
@@ -514,6 +515,14 @@ async function refresh(force) {
   } catch { /* tarmoq xatosi — keyingi safar */ }
 }
 
+// Push faqat telefonda: kompyuterda bildirishnomalar asosiy saytdan keladi — bu yerdan ham obuna bo'linsa,
+// bitta xabar ikki marta chiqadi (sayt + test ilova). Kompyuterdagi eski obunani bekor qilamiz.
+const IS_PHONE = /iPhone|iPod|iPad|Android/i.test(navigator.userAgent);
+async function pushSync() {
+  if (IS_PHONE) return syncPush();
+  try { await (await navigator.serviceWorker?.getRegistration())?.pushManager.getSubscription().then((sub) => sub?.unsubscribe()); } catch { /* */ }
+}
+
 // Bildirishnoma bosilganda: #r123 → shu so'rov ochiladi
 function openFromHash() {
   const m = location.hash.match(/^#r(\d+)$/);
@@ -530,7 +539,7 @@ async function start(user) {
   S.cats = await call('GET', '/api/categories');
   S.lastNotif = (await call('GET', '/api/notifications')).last_id;
   await refresh(true);
-  syncPush().then(() => (S.view === 'me' || S.view === 'list') && render());
+  pushSync().then(() => (S.view === 'me' || S.view === 'list') && render());
   openFromHash();
 }
 
@@ -552,7 +561,7 @@ onNotifyChange(() => { if (S.view === 'me') render(); });
     last = Date.now(); refresh();
     try { navigator.clearAppBadge?.(); } catch { /* */ }
     // Ilova ochilganda obunani qayta bog'laymiz (iOS obunani almashtirgan bo'lishi yoki boshqa xodim kirgan bo'lishi mumkin)
-    if (S.user && S.user.role !== 'admin' && Date.now() - lastSync > 60000) { lastSync = Date.now(); syncPush().then(() => S.view === 'me' && render()); }
+    if (S.user && S.user.role !== 'admin' && Date.now() - lastSync > 60000) { lastSync = Date.now(); pushSync().then(() => S.view === 'me' && render()); }
   });
   if (!session.token) return render();
   try { await start(await call('GET', '/api/me')); } catch { session.token = null; render(); }
