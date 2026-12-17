@@ -126,8 +126,3 @@
 .listbody .mboard { flex: 1; display: flex; flex-direction: column; min-height: 0; }
 .mboard .kboard { flex: 1; align-items: stretch; padding-bottom: 16px; }
 .mboard .kcol { min-height: 100%; }
-/* Sana filtri: iPhone'da yashirin maydonni dasturdan ochib bo'lmaydi (showPicker ishlamaydi) —
-   shuning uchun sana maydoni tugma ustida ko'rinmas turadi va barmoq to'g'ridan-to'g'ri unga tegadi */
-.mboard .kfilter-wrap input[type=date] { inset: 0; width: 100%; height: 100%; opacity: .011; pointer-events: auto; z-index: 2; cursor: pointer;
-  -webkit-appearance: none; appearance: none; font-size: 16px; color: transparent; background: transparent; }
-.mboard .kfilter-wrap input[type=date]::-webkit-date-and-time-value { text-align: left; }

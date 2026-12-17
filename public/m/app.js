@@ -103,6 +103,46 @@ function vList() {
     `<div class="body listbody">${pushBanner()}<div class="mboard" id="mboard"></div></div>` + nav();
 }
 S.boardUi = { open: new Set(), more: new Set(), date: '', branch: '' };
+// Sana filtri uchun kalendar (pastdan ochiladi). Hech narsa oldindan tanlanmaydi — xodim kunni o'zi bosadi.
+// Zakaz tushgan kunlar ostida nuqta va soni ko'rsatiladi.
+const MONTHS = ['Yanvar', 'Fevral', 'Mart', 'Aprel', 'May', 'Iyun', 'Iyul', 'Avgust', 'Sentabr', 'Oktabr', 'Noyabr', 'Dekabr'];
+function openCalendar(current, onPick) {
+  const today = new Date(Date.now() + 5 * 3600e3).toISOString().slice(0, 10); // Toshkent vaqti
+  let [y, m] = (current || today).split('-').map(Number);
+  const counts = {};
+  for (const r of S.reqs) { const d = (r.created_day || '').slice(0, 10); if (d) counts[d] = (counts[d] || 0) + 1; }
+  const el = document.createElement('div');
+  el.id = 'calpick';
+  const pad = (n) => String(n).padStart(2, '0');
+  const draw = () => {
+    const first = new Date(Date.UTC(y, m - 1, 1));
+    const lead = (first.getUTCDay() + 6) % 7; // dushanbadan boshlanadi
+    const days = new Date(Date.UTC(y, m, 0)).getUTCDate();
+    const cells = [];
+    for (let i = 0; i < lead; i++) cells.push('<span></span>');
+    for (let d = 1; d <= days; d++) {
+      const key = `${y}-${pad(m)}-${pad(d)}`;
+      const n = counts[key];
+      cells.push(`<button type="button" class="cd${key === current ? ' sel' : ''}${key === today ? ' today' : ''}${n ? ' has' : ''}" data-day="${key}">${d}${n ? `<i>${n}</i>` : ''}</button>`);
+    }
+    el.innerHTML = `<div class="shbg" data-calclose></div><div class="sheet calsheet" role="dialog" aria-modal="true"><div class="grip"></div>
+      <div class="calhead"><button type="button" class="ib cnav" data-cal="-1" aria-label="Oldingi oy">‹</button><b>${MONTHS[m - 1]} ${y}</b><button type="button" class="ib cnav" data-cal="1" aria-label="Keyingi oy">›</button></div>
+      <div class="calgrid wk">${['Du', 'Se', 'Ch', 'Pa', 'Ju', 'Sh', 'Ya'].map((w) => `<span>${w}</span>`).join('')}</div>
+      <div class="calgrid">${cells.join('')}</div>
+      <div class="hint">Raqam ostidagi son — o‘sha kuni tushgan zakazlar</div>
+      <div class="stk" style="margin-top:12px">${current ? '<button type="button" class="btn gh" data-calclear>✕ Filtrni olib tashlash</button>' : ''}<button type="button" class="btn gh" data-calclose>Bekor qilish</button></div></div>`;
+  };
+  draw();
+  el.addEventListener('click', (e) => {
+    const b = e.target.closest('[data-cal],[data-day],[data-calclose],[data-calclear]'); if (!b) return;
+    e.stopPropagation();
+    if (b.dataset.cal) { m += Number(b.dataset.cal); if (m < 1) { m = 12; y--; } if (m > 12) { m = 1; y++; } return draw(); }
+    el.remove();
+    if (b.dataset.day) onPick(b.dataset.day);
+    else if ('calclear' in b.dataset) onPick('');
+  });
+  document.body.appendChild(el);
+}
 function mountBoard() {
   const el = document.getElementById('mboard');
   if (!el) return;
@@ -112,6 +152,7 @@ function mountBoard() {
     hint: 'Kartani boshqa ustunga o‘tkazish — «➜ Ko‘chirish» tugmasi. Kartani bossangiz — to‘liq ochiladi.',
     reload: () => refresh(true),
     onOpen: (id) => { S.boardScroll = el.querySelector('.kboard')?.scrollLeft || 0; go('detail', { id }); },
+    pickDate: openCalendar,
     onChat: (id) => { S.boardScroll = el.querySelector('.kboard')?.scrollLeft || 0; go('chat', { id }); },
   });
   const kb = el.querySelector('.kboard');

@@ -134,3 +134,15 @@ button.alert.pushb { display: block; width: 100%; text-align: left; font: inheri
 .kc-eta { font-size: 14px; font-weight: 800; color: #e5673b; margin-top: 4px; } /* saytdagi Doska bilan bir xil rang */
 .kc-eta.late { color: var(--red); text-decoration: underline wavy; text-underline-offset: 3px; }
 .kc-eta.d { font-size: 15px; margin: 2px 0 6px; padding: 0 !important; }
+/* Sana filtri kalendari */
+.calhead { display: flex; align-items: center; justify-content: space-between; margin: 2px 0 10px; }
+.calhead b { font-size: 17px; }
+.cnav { background: var(--n50); color: var(--navy); font-size: 22px; }
+.calgrid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 4px; }
+.calgrid.wk span { text-align: center; font-size: 12px; font-weight: 700; color: var(--mut); padding: 2px 0 4px; }
+.cd { position: relative; height: 46px; border-radius: 10px; font-size: 15px; font-weight: 600; color: var(--ink); background: #fff; border: 1px solid transparent; }
+.cd.today { border-color: var(--navy); }
+.cd.has { background: var(--n50); color: var(--navy); font-weight: 800; }
+.cd i { position: absolute; left: 0; right: 0; bottom: 3px; font-style: normal; font-size: 10px; font-weight: 700; color: var(--orange); }
+.cd.sel { background: var(--navy); color: #fff; }
+.cd.sel i { color: var(--gold); }

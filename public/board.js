@@ -158,6 +158,8 @@ function bind() {
   const { el } = B;
   const di = el.querySelector('[data-kdate]');
   el.querySelector('[data-kfilter]').addEventListener('click', () => {
+    // Mobil ilova o'z kalendarini ochadi (telefonning sana g'ildiragi bugungi sanani o'zi qo'yib yuboradi)
+    if (B.pickDate) return B.pickDate(B.ui.date || '', (d) => { B.ui.date = d; renderBoard(B.el, B.list, B); });
     try { di.showPicker(); } catch { di.focus(); di.click(); }
   });
   di.addEventListener('change', () => { B.ui.date = di.value; renderBoard(B.el, B.list, B); });
