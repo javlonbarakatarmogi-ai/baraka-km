@@ -43,7 +43,11 @@ const looksBranch = (t) => !t.includes('?') && t.length <= 80 && (/(^|[\s(])F\s*
 
 // ---------- Umumiy qismlar ----------
 // Sariq «TEST» chizig'i faqat test manzilda (baraka-km-test) ko'rinadi
-const testbar = /-test\./.test(location.hostname) ? '<div class="testbar">TEST ilova · sayt bilan bir xil baza · Telegram botga xabar bormaydi</div>' : '';
+const IS_TEST = /-test\./.test(location.hostname);
+const APP_NAME = IS_TEST ? 'KM test' : 'BARAKA KM';
+// Kompyuter versiyasi: asosiy saytda — shu manzilning o'zi (?desktop=1), test manzilda — asosiy sayt
+const DESKTOP_URL = IS_TEST ? 'https://baraka-km.baraka-dev.workers.dev/?desktop=1' : '/?desktop=1';
+const testbar = IS_TEST ? '<div class="testbar">TEST ilova · sayt bilan bir xil baza · Telegram botga xabar bormaydi</div>' : '';
 function top(title, sub, back) {
   return `<div class="top"><div class="row">${back ? '<button class="ib" data-back aria-label="Orqaga">‹</button>' : ''}
     <div class="t">${title}${sub ? `<div class="s">${sub}</div>` : ''}</div>
@@ -93,7 +97,7 @@ function pushBanner() {
   const standalone = matchMedia('(display-mode: standalone)').matches || navigator.standalone;
   if (p === 'default') return '<button class="alert pushb" data-enable>🔔 Bildirishnomalarni yoqing — yangi xabar telefonga keladi (bosing)</button>';
   if (p === 'unsupported' && ios && !standalone) return '<div class="alert">📲 Bildirishnoma uchun: Safari → «Ulashish» ⬆️ → «Bosh ekranga qo‘shish», keyin ilovani bosh ekrandan oching</div>';
-  if (p === 'denied') return '<div class="alert">🔕 Bildirishnomalar bloklangan: telefon Sozlamalari → KM test → Bildirishnomalar → ruxsat bering</div>';
+  if (p === 'denied') return `<div class="alert">🔕 Bildirishnomalar bloklangan: telefon Sozlamalari → ${APP_NAME} → Bildirishnomalar → ruxsat bering</div>`;
   return '';
 }
 // So'rovlar — saytdagi Doskaning o'zi (public/board.js): ustunlar, kartalar, surish qoidalari va savollar bir xil.
@@ -298,7 +302,7 @@ function vMe() {
     ${!standalone ? `<div class="sect">${ios ? 'iPhone’da o‘rnatish' : 'Telefonga o‘rnatish'}</div><div class="det" style="font-size:14px;line-height:1.6">${ios
       ? 'Safari’da oching → pastdagi «Ulashish» ⬆️ → «Bosh ekranga qo‘shish» (На экран «Домой»). Keyin ilovani bosh ekrandan oching va bu yerda bildirishnomalarni yoqing. iOS 16.4 yoki yangisi kerak.'
       : 'Chrome’da ⋮ menyu → «Ilovani o‘rnatish» yoki «Bosh ekranga qo‘shish». Keyin bildirishnomalarni yoqing.'}</div>` : ''}
-    <a class="btn gh" href="https://baraka-km.baraka-dev.workers.dev" style="margin-top:14px;text-decoration:none">🖥 Saytning kompyuter versiyasi</a>
+    <a class="btn gh" href="${DESKTOP_URL}" style="margin-top:14px;text-decoration:none">🖥 Saytning kompyuter versiyasi</a>
     <button class="btn red" data-logout style="margin-top:8px">Chiqish</button></div>` + nav();
 }
 // Profil: shu telefon serverda hozirgi xodimga bog'langanmi
@@ -314,7 +318,7 @@ async function checkPushLink() {
 function vAdmin() {
   return testbar + top('BARAKA KM', esc(S.user.name)) + `<div class="body"><div class="det" style="font-size:14.5px;line-height:1.6">
     Mobil ilova sotuv maslahatchi va kategoriya menejeri uchun. Admin paneli (dashbord, xodimlar, kategoriyalar) saytda qoladi:<br>
-    <a href="https://baraka-km.baraka-dev.workers.dev" style="font-weight:700;color:var(--navy)">Saytning kompyuter versiyasini ochish</a><br><br>
+    <a href="${DESKTOP_URL}" style="font-weight:700;color:var(--navy)">Saytning kompyuter versiyasini ochish</a><br><br>
     Sinash uchun sotuvchi yoki menejer login bilan kiring.</div><button class="btn red" data-logout>Chiqish</button></div>`;
 }
 

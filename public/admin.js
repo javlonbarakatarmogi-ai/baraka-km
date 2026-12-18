@@ -1,7 +1,7 @@
 // Bosh admin paneli: Dashbord, So'rovlar (vaqtlar bilan), Xodimlar, Kategoriyalar.
 // Vaqt ma'lumotlari faqat shu yerda ko'rinadi.
 
-import { call, esc, money, toast, duration, dateTime, STATUS, ROLE_TEXT, ROLE_CHOICES, roleText } from './lib.js';
+import { call, esc, money, toast, duration, dateTime, STATUS, ROLE_TEXT, ROLE_CHOICES, roleText, app, loadBotState } from './lib.js';
 import { renderBoard as drawBoard, boardBusy } from './board.js';
 
 const REFRESH_MS = 15000;
@@ -34,6 +34,7 @@ const A = {
 };
 
 export function renderAdmin(root, categories) {
+  loadBotState();
   A.root = root;
   A.categories = categories;
   A.lastJson = '';
@@ -427,7 +428,7 @@ function renderBoard(list) {
   }));
   drawBoard(document.getElementById('kboard-wrap'), mine, {
     role: 'admin', showTimes: true, ui: A.board,
-    hint: 'Kartani boshqa ustunga suring (yoki «➜ Ko‘chirish»): siz menejer yoki sotuvchi nomidan amal bajarasiz, javob Telegramga ham boradi.', reload: () => { A.lastJson = ''; return load(true); },
+    hint: `Kartani boshqa ustunga suring (yoki «➜ Ko‘chirish»): siz menejer yoki sotuvchi nomidan amal bajarasiz${app.botOff ? '' : ', javob Telegramga ham boradi'}.`, reload: () => { A.lastJson = ''; return load(true); },
   });
 }
 
@@ -496,7 +497,7 @@ function renderUsers() {
   const branches = ['Asosiy ofis', ...[...new Set(A.users.map((u) => u.branch).filter(Boolean))].filter((x) => x !== 'Asosiy ofis').sort((x, y) => x.localeCompare(y, 'uz', { numeric: true }))];
   const row = (u) => {
     if (A.editingId === u.id) {
-      return `<tr class="editing"><td colspan="7"><form class="edit-user" data-id="${u.id}">${userForm(u)}
+      return `<tr class="editing"><td colspan="8"><form class="edit-user" data-id="${u.id}">${userForm(u)}
         <div class="actions"><button class="btn small" type="submit">Saqlash</button><button class="btn small light" type="button" data-cancel>Bekor qilish</button></div></form></td></tr>`;
     }
     return `
@@ -506,6 +507,7 @@ function renderUsers() {
         <td>${esc(u.branch || '—')}</td>
         <td><code>${esc(u.login)}</code></td>
         <td>${u.has_password ? '<span class="pill ok">bor</span>' : '<span class="pill warn">berilmagan</span>'}</td>
+        <td>${u.role === 'admin' ? '<span class="muted">—</span>' : u.push_devices ? `<span class="pill ok">✓ ${u.push_devices} ta qurilma</span>` : '<span class="pill warn">✗ yoqilmagan</span>'}</td>
         <td>${u.active ? 'Faol' : '<span class="muted">Faol emas</span>'}</td>
         <td class="row-actions">
           <button class="btn small light" data-edit="${u.id}">Tahrirlash</button>
@@ -515,17 +517,24 @@ function renderUsers() {
       </tr>`;
   };
   const noPass = A.users.filter((u) => u.active && !u.has_password).length;
+  // Bildirishnoma yoqmagan faol xodimlar — bot o'chirilsa, ular xabarsiz qoladi
+  const noPush = A.users.filter((u) => u.active && u.role !== 'admin' && !u.push_devices);
 
   body().innerHTML = `
     <datalist id="branches">${branches.map((b) => `<option value="${esc(b)}">`).join('')}</datalist>
     <div id="secret-box"></div>
+    <div class="panel botpanel">
+      <div><b>🤖 Telegram bot:</b> ${app.botOff ? '<span class="pill warn">o‘chirilgan</span> — hamma ish sayt va mobil ilovada' : '<span class="pill ok">ishlayapti</span>'}</div>
+      <div class="hint">${noPush.length ? `Bildirishnomani yoqmagan faol xodimlar: <b>${noPush.length} ta</b> — bot o‘chsa, ular xabarsiz qoladi. Ular telefonda saytni ochib «🔔 Bildirishnomalarni yoqing»ni bosishi kerak.` : 'Hamma faol xodimlarda bildirishnoma yoqilgan ✓'}</div>
+      <button class="btn small ${app.botOff ? '' : 'red'}" data-bot>${app.botOff ? 'Botni qayta yoqish' : 'Botni o‘chirish'}</button>
+    </div>
     <details class="panel" id="add-user" ${A.users.length ? '' : 'open'}>
       <summary><b>+ Yangi xodim qo‘shish</b></summary>
       <form id="new-user">${userForm()}<div class="actions"><button class="btn" type="submit">Qo‘shish</button></div></form>
     </details>
     ${noPass ? `<div class="notice">${noPass} ta xodimga hali parol berilmagan — ular tizimga kira olmaydi. «Parol berish» tugmasini bosing.</div>` : ''}
     <div class="panel flush"><div class="table-wrap"><table class="grid">
-      <thead><tr><th>Ism-familiya</th><th>Roli</th><th>Ish joyi</th><th>Login</th><th>Parol</th><th>Holat</th><th></th></tr></thead>
+      <thead><tr><th>Ism-familiya</th><th>Roli</th><th>Ish joyi</th><th>Login</th><th>Parol</th><th>Bildirishnoma</th><th>Holat</th><th></th></tr></thead>
       <tbody>${A.users.map(row).join('')}</tbody>
     </table></div></div>`;
 
@@ -543,6 +552,16 @@ function renderUsers() {
       renderUsers();
       showSecret(user, password, 'Yangi xodim qo‘shildi');
     } catch (err) { toast(err.message, true); }
+  });
+
+  body().querySelector('[data-bot]')?.addEventListener('click', async () => {
+    const off = !app.botOff;
+    const msg = off
+      ? `Telegram botni o‘chirasizmi?\n\nBot hech kimga xabar yubormaydi va hech qanday amal bajarmaydi. Hamma ish sayt va mobil ilovada bo‘ladi.${noPush.length ? `\n\nDiqqat: ${noPush.length} ta xodimda bildirishnoma yoqilmagan.` : ''}`
+      : 'Telegram botni qayta yoqasizmi? Xabarlar yana Telegramga ham boradi.';
+    if (!confirm(msg)) return;
+    try { app.botOff = (await call('POST', '/api/admin/bot', { off })).off; renderUsers(); toast(off ? 'Bot o‘chirildi' : 'Bot qayta yoqildi'); }
+    catch (err) { toast(err.message, true); }
   });
 
   body().querySelectorAll('[data-edit]').forEach((b) => b.addEventListener('click', () => { A.editingId = Number(b.dataset.edit); renderUsers(); }));

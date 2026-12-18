@@ -6,7 +6,7 @@
 
 import { serveStatic } from './static.js';
 import { etaArrival } from '../../public/eta.js';
-import { handleTelegram, telegramNotify, telegramPing, telegramGroupSync, setupTelegram, telegramStatus, telegramHealth } from './bot.js';
+import { handleTelegram, telegramNotify, telegramPing, telegramGroupSync, setupTelegram, telegramStatus, telegramHealth, botOff } from './bot.js';
 
 const NOW = "datetime('now','+5 hours')";
 const SESSION_DAYS = 30;
@@ -291,7 +291,8 @@ async function assertNoCategories(db, userId) {
 
 const adminUsers = (db) => all(db, `
   SELECT u.id, u.name, u.role, u.position, u.branch, u.login, u.active, (u.pass_hash IS NOT NULL) AS has_password,
-         (SELECT COUNT(*) FROM categories c WHERE c.manager_id = u.id) AS categories
+         (SELECT COUNT(*) FROM categories c WHERE c.manager_id = u.id) AS categories,
+         (SELECT COUNT(*) FROM push_subscriptions p WHERE p.user_id = u.id) AS push_devices
   FROM users u ORDER BY CASE u.role WHEN 'admin' THEN 0 WHEN 'cm' THEN 1 ELSE 2 END, u.branch, u.name`);
 
 // ---------- Admin: analitika ----------
@@ -449,6 +450,8 @@ async function api(c, method, path, body, user, query) {
   if (method === 'GET' && path === '/api/poll') {
     return { requests: await myRequests(db, user), notifications: await notifications(db, user, query) };
   }
+  // Telegram bot yoqilganmi (sayt va ilova «Telegramga ham boradi» kabi yozuvlarni shunga qarab ko'rsatadi)
+  if (method === 'GET' && path === '/api/bot') return { off: await botOff(c) };
   if (method === 'GET' && path === '/api/push/key') return { key: b64url((await vapid(db)).pub) };
   // Shu qurilma bildirishnomaga ulanganmi (va shu xodimga bog'langanmi)
   if (method === 'POST' && path === '/api/push/status') {
@@ -493,6 +496,11 @@ async function api(c, method, path, body, user, query) {
 
     // Telegram botni ulash: webhook, buyruqlar menyusi. Token Cloudflare secret'da (TG_BOT_TOKEN).
     if (method === 'GET' && path === '/api/admin/telegram/status') return telegramStatus(c);
+    // Admin: botni o'chirish / qayta yoqish
+    if (method === 'POST' && path === '/api/admin/bot') {
+      await run(db, "INSERT INTO settings (key, value) VALUES ('bot_off', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value", body.off ? '1' : '0');
+      return { off: !!body.off };
+    }
     if (method === 'POST' && path === '/api/admin/telegram/setup') return setupTelegram(c, new URL(c.request.url).origin);
 
     let m = path.match(/^\/api\/admin\/users\/(\d+)(\/password)?$/);
@@ -723,13 +731,31 @@ export default {
     // Telegram bot xabarlari (webhook)
     if (url.pathname === '/telegram/webhook' && request.method === 'POST') return handleTelegram(c);
     if (!url.pathname.startsWith('/api/')) {
-      // Mobil ilova (public/m/) faqat test workerda (MOBILE_APP=1) ochiladi: u yerda bosh sahifa — mobil ilova
-      const mobile = env.MOBILE_APP === '1';
-      if (url.pathname.startsWith('/m/') && !mobile) return json({ error: 'Topilmadi' }, 404);
-      const path = mobile && (url.pathname === '/' || url.pathname === '/index.html') ? '/m/index.html'
-        : mobile && url.pathname === '/manifest.webmanifest' ? '/m/manifest.webmanifest'
-        : mobile && url.pathname === '/sw.js' ? '/m/sw.js' : url.pathname;
-      return serveStatic(request, path) || json({ error: 'Topilmadi' }, 404);
+      // Telefondan kirganlarga — mobil ilova (public/m/), kompyuterdan — sayt. Test workerda (MOBILE_APP=1) doim mobil.
+      // Qo'lda tanlash: /?desktop=1 yoki /?mobile=1 (km_ui cookie'da eslab qolinadi).
+      const pick = url.searchParams.has('desktop') ? 'desktop' : url.searchParams.has('mobile') ? 'mobile' : null;
+      const saved = ((request.headers.get('cookie') || '').match(/(?:^|;\s*)km_ui=(desktop|mobile)/) || [])[1];
+      const phone = /iPhone|iPod|Android.+Mobile|Mobile.+Android/i.test(request.headers.get('user-agent') || '');
+      const test = env.MOBILE_APP === '1';
+      const mobile = test || (pick || saved || (phone ? 'mobile' : 'desktop')) === 'mobile';
+      const p = url.pathname;
+      const path = mobile && (p === '/' || p === '/index.html') ? '/m/index.html'
+        : mobile && p === '/sw.js' ? '/m/sw.js'
+        : test && p === '/manifest.webmanifest' ? '/m/manifest.webmanifest' : p;
+      const res = serveStatic(request, path);
+      if (!res) return json({ error: 'Topilmadi' }, 404);
+      if (!['/', '/index.html', '/manifest.webmanifest', '/sw.js'].includes(p)) return res;
+      // Bir manzil — qurilmaga qarab ikki xil sahifa: brauzer keshi ularni aralashtirmasin
+      const h = new Headers(res.headers);
+      h.set('Vary', 'User-Agent, Cookie');
+      h.set('Cache-Control', 'no-cache');
+      if (pick) h.append('Set-Cookie', `km_ui=${pick}; Path=/; Max-Age=31536000; SameSite=Lax; Secure`);
+      // Test manzilda ilova nomi «KM test» (telefonda asosiy ilova bilan adashtirilmasin)
+      if (test && res.status === 200 && (path === '/m/index.html' || path === '/m/manifest.webmanifest')) {
+        h.delete('ETag'); h.delete('Content-Length');
+        return new Response((await res.text()).replaceAll('BARAKA KM', 'KM test'), { status: 200, headers: h });
+      }
+      return new Response(res.body, { status: res.status, headers: h });
     }
     try {
       let body = {};

@@ -400,3 +400,9 @@ button.btn.kfilter.on { background: var(--navy); border-color: var(--navy); colo
 .kmsg small { display: block; font-size: 11px; opacity: .7; margin-top: 2px; }
 .kchat-send { display: flex; gap: 8px; margin-top: 10px; }
 .kchat-send input { flex: 1; }
+/* Xodimlar: Telegram bot holati */
+.botpanel { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; margin-bottom: 16px; }
+.botpanel .hint { margin: 0; flex: 1 1 320px; }
+/* Telefonda saytning kompyuter versiyasi ochilgan bo'lsa — mobil ilovaga qaytish havolasi */
+.to-mobile { display: none; }
+@media (max-width: 760px) { .to-mobile { display: inline-block; color: #fff; font-size: 13px; font-weight: 700; text-decoration: none; background: rgba(255,255,255,.14); padding: 6px 10px; border-radius: 8px; } }

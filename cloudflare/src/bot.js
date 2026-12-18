@@ -30,9 +30,20 @@ async function diag(c, key, value) {
   } catch {}
 }
 
-async function tg(c, method, payload) {
+// Admin botni o'chirib qo'ygan bo'lsa (settings.bot_off = '1') — bot hech narsa yubormaydi va hech qanday amal bajarmaydi.
+// Hammasi sayt va mobil ilovada. Qayta yoqish — admin panelida bitta tugma.
+export async function botOff(c) {
+  if (c._botOff === undefined) {
+    try { c._botOff = (await c.db.prepare("SELECT value FROM settings WHERE key = 'bot_off'").first())?.value === '1'; } catch { c._botOff = false; }
+  }
+  return c._botOff;
+}
+
+// force — bot o'chiq bo'lsa ham yuboriladi (faqat «bot to'xtatildi» javobi va holat tekshiruvi uchun)
+async function tg(c, method, payload, force = false) {
   const token = c.env.TG_BOT_TOKEN;
   if (!token) return null;
+  if (!force && await botOff(c)) return null;
   const base = c.env.TG_API_BASE || 'https://api.telegram.org';
   try {
     const res = await fetch(`${base}/bot${token}/${method}`, {
@@ -456,6 +467,16 @@ export async function handleTelegram(c) {
   let update;
   try { update = await c.request.json(); } catch { return new Response('ok'); }
   const m = update.message || update.callback_query?.message;
+  // Bot o'chirilgan: hech qanday amal bajarilmaydi (eski tugmalar ham zakazni o'zgartirmaydi), faqat yo'l ko'rsatiladi
+  if (await botOff(c)) {
+    const where = c.env.PUBLIC_ORIGIN || 'saytda';
+    const text = `🤖 Bot to‘xtatildi.\nSo‘rovlar endi sayt va mobil ilovada:\n${where}`;
+    try {
+      if (update.callback_query) await tg(c, 'answerCallbackQuery', { callback_query_id: update.callback_query.id, text: text.slice(0, 190), show_alert: true }, true);
+      else if (update.message?.chat?.type === 'private') await tg(c, 'sendMessage', { chat_id: update.message.chat.id, text, disable_web_page_preview: true }, true);
+    } catch { /* */ }
+    return new Response('ok');
+  }
   await diag(c, 'tg_last_update', { id: update.update_id, chat: m?.chat?.id ?? null, chat_type: m?.chat?.type ?? null,
     kind: update.message ? 'message' : update.callback_query ? 'callback' : Object.keys(update).join(','),
     text: (update.message?.text || update.callback_query?.data || '').slice(0, 40) });
@@ -1581,6 +1602,7 @@ export async function setupTelegram(c, origin) {
 // o'tib qolgan bo'lsa, qayta o'rnatiladi (kutib turgan xabarlar saqlanadi). Natija settings.tg_health ga yoziladi.
 export async function telegramHealth(c) {
   if (!c.env.TG_BOT_TOKEN || !c.env.TG_WEBHOOK_SECRET || !c.env.PUBLIC_ORIGIN) return;
+  if (await botOff(c)) return; // bot o'chiq — tekshirmaymiz
   const want = `${c.env.PUBLIC_ORIGIN}/telegram/webhook`;
   const info = await tg(c, 'getWebhookInfo', {});
   const me = await tg(c, 'getMe', {});
@@ -1606,7 +1628,7 @@ export async function telegramHealth(c) {
 
 // Admin: webhook holati (oxirgi xato, kutib turgan update'lar) — nosozlikni topish uchun
 export async function telegramStatus(c) {
-  const info = await tg(c, 'getWebhookInfo', {});
+  const info = await tg(c, 'getWebhookInfo', {}, true);
   const r = info?.result || {};
   return { ok: !!info?.ok, url: r.url, pending: r.pending_update_count, last_error: r.last_error_message || null,
     last_error_at: r.last_error_date ? new Date(r.last_error_date * 1000).toISOString() : null, allowed_updates: r.allowed_updates };

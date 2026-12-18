@@ -3,7 +3,7 @@
 // server orqali Telegramga ham boradi (kanal posti izohi va botga xabar).
 // Admin (vaqtlar bilan), menejer va sotuvchi (vaqtsiz) bir xil moduldan foydalanadi.
 
-import { call, esc, money, toast, duration, dateTime } from './lib.js';
+import { call, esc, money, toast, duration, dateTime, app } from './lib.js';
 import { etaFor } from './eta.js';
 
 export const COLUMNS = [
@@ -133,7 +133,7 @@ function card(r, col) {
       <div class="kc-who">${who}</div>
       ${r.price != null ? `<div class="kc-price">${money(r.price)}${r.cm_comment && col !== 'buy' ? ` <span>· ${esc(r.cm_comment)}</span>` : ''}</div>` : ''}
       ${eta ? `<div class="kc-eta${eta.late ? ' late' : ''}" title="Menejer yozgan: ${esc(r.cm_comment)}">⏱ ${esc(eta.text)}</div>` : ''}
-      ${r.status === 'rejected' ? `<div class="kc-reason">Sabab: ${r.reject_reason ? esc(r.reject_reason) : '<i>menejer Telegram izohida yozmoqda…</i>'}</div>` : ''}
+      ${r.status === 'rejected' ? `<div class="kc-reason">Sabab: ${r.reject_reason ? esc(r.reject_reason) : (app.botOff ? '<i>yozilmagan</i>' : '<i>menejer Telegram izohida yozmoqda…</i>')}</div>` : ''}
       ${r.status === 'branch' && r.other_branch ? `<div class="kc-branch">📍 Filial: <b>${esc(r.other_branch)}</b>${B.role === 'seller' ? ' — menejerdan so‘rab oling' : ''}</div>` : ''}
       ${sellerChose(r) && !confirmed(r) ? `<div class="kc-chose">🛒 Sotuvchi «Sotib olish»ni bosdi${B.role === 'seller' ? ' — menejer tasdig‘i kutilmoqda' : ' — «Sotib olishda»ga o‘tkazing'}</div>` : ''}
       ${canConfirm || canBuy || targets.length ? `<div class="kc-acts">
@@ -309,7 +309,8 @@ function onSubmit(m, run) {
 
 const head = (r) => `<div class="kmodal-sub">№${r.id} · <b>${esc(r.model)}</b>${r.price != null ? ` · ${money(r.price)}` : ''}</div>`;
 const doAction = (r, action, body) => call('POST', `/api/requests/${r.id}/${action}`, body);
-const TG_NOTE = '<div class="hint">Javob Telegramga ham boradi (kanaldagi post izohi va botga xabar).</div>';
+// Bot o'chirilgan bo'lsa — yozuv chiqmaydi
+const tgNote = () => (app.botOff ? '' : '<div class="hint">Javob Telegramga ham boradi (kanaldagi post izohi va botga xabar).</div>');
 
 // «Ko‘chirish» tugmasi: qaysi ustunga
 function pickTarget(r) {
@@ -357,7 +358,7 @@ function ask(r, action) {
       <input name="price" inputmode="numeric" required placeholder="15 900 000" autocomplete="off">
       <label>⏱ Mahsulot qancha vaqtda keladi? *</label>
       <input name="comment" required maxlength="1000" placeholder="Masalan: 3 kun, ertaga. Kafolat va boshqa izohni ham yozish mumkin">
-      ${TG_NOTE}`);
+      ${tgNote()}`);
     const price = m.form.price;
     price.addEventListener('input', () => {
       const digits = price.value.replace(/\D/g, '');
@@ -372,7 +373,7 @@ function ask(r, action) {
     const m = modal('📍 Boshqa filialda bor', `${head(r)}
       <label>Mahsulot qaysi filialda bor? *</label>
       <input name="branch" required maxlength="100" placeholder="Masalan: F3" autocomplete="off">
-      <div class="hint">So‘rov yopiladi, sotuvchiga «menejerdan so‘rab oling» xabari boradi.</div>${TG_NOTE}`, { submit: 'Belgilash' });
+      <div class="hint">So‘rov yopiladi, sotuvchiga «menejerdan so‘rab oling» xabari boradi.</div>${tgNote()}`, { submit: 'Belgilash' });
     return onSubmit(m, async (fd) => {
       await doAction(r, 'branch', { branch: fd.get('branch') });
       return `№${r.id}: boshqa filialda bor`;
@@ -381,7 +382,7 @@ function ask(r, action) {
   if (action === 'decline') {
     const m = modal('🚫 Rad etish', `${head(r)}
       <label>Nima sababdan rad etyapsiz? *</label>
-      <textarea name="reason" required maxlength="300" placeholder="Qisqacha yozing"></textarea>${TG_NOTE}`, { submit: 'Rad etish', danger: true });
+      <textarea name="reason" required maxlength="300" placeholder="Qisqacha yozing"></textarea>${tgNote()}`, { submit: 'Rad etish', danger: true });
     return onSubmit(m, async (fd) => {
       await doAction(r, 'decline', { reason: fd.get('reason') });
       return `№${r.id} rad etildi`;
@@ -392,7 +393,7 @@ function ask(r, action) {
       <label>Mijoz nima sababdan otkaz qildi? *</label>
       <div class="kmodal-reasons">${REFUSE_REASONS.map((x) => `<label><input type="radio" name="pick" value="${esc(x)}"> ${esc(x)}</label>`).join('')}
         <label><input type="radio" name="pick" value=""> ✍️ Boshqa sabab</label></div>
-      <textarea name="other" maxlength="300" placeholder="Boshqa sabab" hidden></textarea>${TG_NOTE}`, { submit: 'Yopish', danger: true });
+      <textarea name="other" maxlength="300" placeholder="Boshqa sabab" hidden></textarea>${tgNote()}`, { submit: 'Yopish', danger: true });
     const other = m.form.other;
     m.form.querySelectorAll('[name=pick]').forEach((x) => x.addEventListener('change', () => {
       other.hidden = x.value !== ''; if (!other.hidden) other.focus();
@@ -406,7 +407,7 @@ function ask(r, action) {
   }
   if (action === 'buy') {
     const m = modal('✅ Sotib olish', `${head(r)}
-      <p>Mijoz mahsulotni oladi. Menejerga xabar boradi — u tasdiqlab, kartani «Sotib olishda»ga o‘tkazadi.</p>${TG_NOTE}`, { submit: 'Sotib olish' });
+      <p>Mijoz mahsulotni oladi. Menejerga xabar boradi — u tasdiqlab, kartani «Sotib olishda»ga o‘tkazadi.</p>${tgNote()}`, { submit: 'Sotib olish' });
     return onSubmit(m, async () => { await doAction(r, 'buy'); return `№${r.id}: menejerga yuborildi`; });
   }
 }
@@ -430,6 +431,6 @@ function sellerNotChosen(r) {
 function confirmBuy(r) {
   const m = modal('✅ Sotib olishga o‘tkazish', `${head(r)}
     <p>Sotuvchi «Sotib olish»ni bosgan. Tasdiqlaysizmi? Karta «Sotib olishda»ga o‘tadi, sotuvchiga «sotib olish jarayonida» xabari boradi.</p>
-    <div class="branch-big">Filial: ${esc(r.branch)}</div>${TG_NOTE}`, { submit: 'Tasdiqlash' });
+    <div class="branch-big">Filial: ${esc(r.branch)}</div>${tgNote()}`, { submit: 'Tasdiqlash' });
   onSubmit(m, async () => { await doAction(r, 'confirm'); return `№${r.id} tasdiqlandi`; });
 }

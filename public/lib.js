@@ -64,3 +64,9 @@ export const POSITION_TEXT = { contract: 'Shartnoma rasmiylashtiruvchi', agent: 
 // Rol tanlovi tartibi: sotuvchi va unga tenglar, keyin menejer, admin
 export const ROLE_CHOICES = { seller: ROLE_TEXT.seller, ...POSITION_TEXT, cm: ROLE_TEXT.cm, admin: ROLE_TEXT.admin };
 export const roleText = (u) => (u.role === 'seller' && POSITION_TEXT[u.position]) || ROLE_TEXT[u.role] || u.role;
+
+// Telegram bot holati: admin botni o'chirgan bo'lsa, «javob Telegramga ham boradi» kabi yozuvlar ko'rsatilmaydi
+export const app = { botOff: false };
+export async function loadBotState() {
+  try { app.botOff = (await call('GET', '/api/bot')).off; } catch { /* eski holat qoladi */ }
+}

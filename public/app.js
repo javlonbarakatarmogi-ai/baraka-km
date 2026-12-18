@@ -2,7 +2,7 @@
 // Admin paneli alohida faylda: admin.js
 // Sotuvchi va menejer ekranida vaqt ko'rsatilmaydi (server ham yubormaydi) — vaqt faqat adminda.
 
-import { call, esc, money, toast, session, setUnauthorizedHandler, STATUS, ROLE_TEXT, roleText } from './lib.js';
+import { call, esc, money, toast, session, setUnauthorizedHandler, STATUS, ROLE_TEXT, roleText, app, loadBotState } from './lib.js';
 import { renderAdmin, stopAdmin } from './admin.js';
 import { renderBoard, boardBusy, openChat } from './board.js';
 import {
@@ -110,6 +110,7 @@ async function startSession(user) {
   document.getElementById('logout').addEventListener('click', logout);
   renderNotifyControls();
 
+  await loadBotState();
   state.categories = await call('GET', '/api/categories');
   if (user.role === 'admin') return renderAdmin($app, state.categories);
   state.tab = TABS[user.role][0].id;
@@ -174,7 +175,7 @@ const viewSwitch = () => `
       <button class="${state.view === 'list' ? 'on' : ''}" data-view="list">📋 Ro‘yxat</button>
       <button class="${state.view === 'board' ? 'on' : ''}" data-view="board">🗂 Doska</button>
     </div>
-    ${state.view === 'board' ? '<span class="hint">Kartani boshqa ustunga suring yoki «➜ Ko‘chirish»ni bosing — javob Telegramga ham boradi.</span>' : ''}
+    ${state.view === 'board' ? `<span class="hint">Kartani boshqa ustunga suring yoki «➜ Ko‘chirish»ni bosing${app.botOff ? '' : ' — javob Telegramga ham boradi'}.</span>` : ''}
   </div>`;
 
 function renderShell() {
