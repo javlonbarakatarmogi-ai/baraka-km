@@ -52,5 +52,5 @@ check('sotuvchiga narx keldi', r.some((c) => c.payload.chat_id === SELLER && /Na
 r = await cb(SELLER, 'b:1');
 check('menejerga sotib olish', r.some((c) => c.payload.chat_id === CM && /Sotib olish kerak/.test(c.payload.text || '')), r);
 r = await cb(CM, 'd:1');
-check('sotuvchiga sotib olindi', r.some((c) => c.payload.chat_id === SELLER && /Sotib olindi/.test(c.payload.text || '')), r);
+check('sotuvchiga mahsulot keldi', r.some((c) => c.payload.chat_id === SELLER && /Mahsulot keldi/.test(c.payload.text || '')), r);
 done();

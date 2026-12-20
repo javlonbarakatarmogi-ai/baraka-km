@@ -139,6 +139,8 @@ function renderDashboard({ totals: t, managers, sellers, branches = [], categori
       ${tile('Sotib olindi', bought, `${t.done} tasi yakunlangan · ${t.buy} tasi buyurtma qilinmoqda`, 'good')}
       ${tile('Rad etildi', t.rejected, decided ? `qaror qilinganlarning ${pct(t.rejected, decided)}%` : '', 'bad')}
       ${tile('Boshqa filialda bor', t.other_branch || 0, 'sotuvchi menejerdan so‘rab oladi', 'branch')}
+      ${tile('Mijozga berildi', t.delivered || 0, 'jarayon to‘liq yakunlangan', 'good')}
+      ${tile('Brak', t.defect || 0, 'mahsulot keldi, brak chiqdi', 'bad')}
       ${tile('Jarayonda', open, `${t.new} tasi narx kutmoqda · ${t.priced} tasi sotuvchi javobini`)}
       ${tile('O‘rtacha javob vaqti', duration(t.avg_answer_min), 'so‘rovdan narx berilguncha', 'time')}
     </div>

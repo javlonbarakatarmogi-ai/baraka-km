@@ -579,4 +579,47 @@ console.log('Yangi lavozimlar (sotuvchi huquqi bilan)');
   check('oddiy sotuvchi maslahatchiga qaytarish — lavozim bo‘sh', u.data.position === null && u.data.role === 'seller', u);
 }
 
+console.log('«Mahsulot keldi»: mijozga berildi, brak (izoh + 3 rasm), almashtirish, yopish');
+{
+  const mk = async (model) => {
+    const q = await api('/api/requests', { method: 'POST', token: ts, body: { categoryId: 2, model } });
+    await api(`/api/requests/${q.data.id}/accept`, { method: 'POST', token: tz });
+    await api(`/api/requests/${q.data.id}/price`, { method: 'POST', token: tz, body: { price: '500 000', comment: '2 kun' } });
+    await api(`/api/requests/${q.data.id}/buy`, { method: 'POST', token: ts });
+    await api(`/api/requests/${q.data.id}/confirm`, { method: 'POST', token: tz });
+    return q.data.id;
+  };
+  const a1 = await mk('Keldi A'), b1 = await mk('Keldi B');
+  let x = await api(`/api/requests/${a1}/purchased`, { method: 'POST', token: tz });
+  check('menejer: mahsulot keldi → status done', x.status === 200 && x.data.status === 'done' && !x.data.delivered && !x.data.defect, x);
+  x = await api(`/api/requests/${a1}/delivered`, { method: 'POST', token: tz });
+  check('menejer «mijozga berildi»ni bosa olmaydi', x.status === 403, x);
+  x = await api(`/api/requests/${a1}/delivered`, { method: 'POST', token: ts });
+  check('sotuvchi: mijozga berildi — yakunlandi', x.status === 200 && x.data.delivered === true && !!x.data.delivered_day, x);
+  x = await api(`/api/requests/${a1}/defect`, { method: 'POST', token: ts, body: { note: 'kech' } });
+  check('berilgandan keyin brak bo‘lmaydi', x.status === 409, x);
+  await api(`/api/requests/${b1}/purchased`, { method: 'POST', token: tz });
+  x = await api(`/api/requests/${b1}/defect`, { method: 'POST', token: ts, body: { note: '' } });
+  check('brak: izoh majburiy', x.status === 400, x);
+  x = await api(`/api/requests/${b1}/defect`, { method: 'POST', token: ts, body: { note: 'Ekrani singan' } });
+  check('sotuvchi: brak belgilandi', x.status === 200 && x.data.defect === true && x.data.defect_note === 'Ekrani singan', x);
+  const img = 'data:image/png;base64,iVBORw0KGgo=';
+  let ok = 0;
+  for (let i = 0; i < 3; i++) ok += (await api(`/api/requests/${b1}/defect-photos`, { method: 'POST', token: ts, body: { data: img } })).status === 200;
+  x = await api(`/api/requests/${b1}/defect-photos`, { method: 'POST', token: ts, body: { data: img } });
+  check('brak rasmlari: 3 tasi qabul, 4-chisi rad', ok === 3 && x.status === 400, x);
+  x = await api(`/api/requests/${b1}/defect-photos`, { token: tz });
+  check('menejer brak rasmlarini ko‘radi', x.status === 200 && x.data.length === 3, x);
+  x = await api(`/api/requests/${b1}/replace`, { method: 'POST', token: ts });
+  check('sotuvchi almashtira olmaydi', x.status === 403, x);
+  x = await api(`/api/requests/${b1}/replace`, { method: 'POST', token: tz });
+  check('menejer: almashtirish → yana «Sotib olishda», rasmlar tozalandi', x.status === 200 && x.data.status === 'buy' && !x.data.defect, x);
+  await api(`/api/requests/${b1}/purchased`, { method: 'POST', token: tz });
+  await api(`/api/requests/${b1}/defect`, { method: 'POST', token: ts, body: { note: 'Yana brak' } });
+  x = await api(`/api/requests/${b1}/defect_close`, { method: 'POST', token: tz });
+  check('menejer: brakni yopish', x.status === 200 && x.data.defect_closed === true && x.data.defect_count === 2, x);
+  const st = await api('/api/admin/stats?period=all', { token: ta });
+  check('statistika: mijozga berildi va brak hisoblanadi', st.data.totals.delivered >= 1 && st.data.totals.defect >= 1, st.data.totals);
+}
+
 done();

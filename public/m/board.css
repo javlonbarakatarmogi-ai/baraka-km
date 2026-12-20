@@ -129,3 +129,11 @@
 .kphoto { width: min(720px, calc(100vw - 24px)); }
 .kphoto-box { margin-top: 10px; background: var(--bg); border-radius: 10px; min-height: 120px; display: grid; place-items: center; overflow: hidden; }
 .kphoto-box img { display: block; max-width: 100%; max-height: 70vh; object-fit: contain; }
+/* «Mahsulot keldi»: yakunlangan (yashil) va brak (qizil) kartalar */
+.mboard .kcard.kdone { background: #e8f6ee; border-color: #9bd3b2; }
+.mboard .kcard.kdone .kc-title { color: #0b6b3c; }
+.mboard .kcard.kdefect { border: 2px solid #e05a5a; background: #fff6f6; }
+.mboard .kc-defect { font-size: 12.5px; font-weight: 700; color: #b42318; background: #fde8e8; border-radius: 6px; margin: 6px 14px 0 !important; padding: 5px 8px !important; }
+.mboard .kc-link { border: 0; background: none; color: #1d4ed8; font: inherit; font-weight: 700; cursor: pointer; padding: 0; text-decoration: underline; }
+.kphoto-list { display: grid; gap: 8px; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); padding: 8px; }
+.kphoto-list img { width: 100%; max-height: 60vh; object-fit: contain; border-radius: 8px; background: #fff; }

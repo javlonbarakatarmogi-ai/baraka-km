@@ -66,7 +66,7 @@ const STATUS_TEXT = {
   new: 'Narx kutilmoqda',
   priced: 'Narx berildi',
   buy: 'Sotib olish so‘raldi',
-  done: 'Sotib olindi',
+  done: 'Mahsulot keldi',
   rejected: 'Rad etildi',
   branch: 'Boshqa filialda bor',
 };
@@ -84,20 +84,24 @@ const REQUEST_SELECT = `
          ${MIN('r.priced_at', 'r.decided_at')} AS decide_min,
          ${MIN('r.decided_at', 'r.purchased_at')} AS deliver_min,
          (SELECT COUNT(*) FROM request_messages rm WHERE rm.request_id = r.id) AS msg_count,
-         EXISTS(SELECT 1 FROM request_photos rp WHERE rp.request_id = r.id) AS has_photo
+         EXISTS(SELECT 1 FROM request_photos rp WHERE rp.request_id = r.id) AS has_photo,
+         (SELECT COUNT(*) FROM defect_photos dp WHERE dp.request_id = r.id) AS defect_photos
   FROM requests r
   JOIN categories c ON c.id = r.category_id
   JOIN users s ON s.id = r.seller_id
   JOIN users m ON m.id = r.manager_id`;
 
-const TIME_FIELDS = ['buy_confirmed_at', 'created_at', 'priced_at', 'decided_at', 'purchased_at', 'updated_at', 'accepted_at', 'reopened_at',
+const TIME_FIELDS = ['delivered_at', 'defect_at', 'defect_closed_at', 'buy_confirmed_at', 'created_at', 'priced_at', 'decided_at', 'purchased_at', 'updated_at', 'accepted_at', 'reopened_at',
   'accept_min', 'answer_min', 'decide_min', 'deliver_min'];
 // Sotuvchi va menejerga vaqt ma'lumotlari umuman yuborilmaydi
 function forUser(req, user) {
   if (!req || user.role === 'admin') return req;
   const copy = { ...req, accepted: !!req.accepted_at, confirmed: !!req.buy_confirmed_at, // vaqtsiz belgi: menejer ko'rib chiqyapti
     eta_arrive: etaArrival(req.cm_comment, req.priced_at), // faqat kelish kuni (Doska: «N kun qoldi»)
-    created_day: req.created_at ? req.created_at.slice(0, 10) : null }; // faqat tushgan sana (soatsiz) — Doskadagi sana filtri uchun
+    created_day: req.created_at ? req.created_at.slice(0, 10) : null, // faqat tushgan sana (soatsiz) — Doskadagi sana filtri uchun
+    // «Mahsulot keldi» ustuni: mijozga berildi / brak (vaqtsiz belgilar; berilgan kun — 7 kundan keyin yashirish uchun)
+    delivered: !!req.delivered_at, delivered_day: req.delivered_at ? req.delivered_at.slice(0, 10) : null,
+    defect: !!req.defect_at, defect_closed: !!req.defect_closed_at };
   for (const f of TIME_FIELDS) delete copy[f];
   return copy;
 }
@@ -131,7 +135,11 @@ async function notifyFor(c, requestId, action) {
       `${r.model} — sotuvchi narxdan qoniqmadi (${priceLine(r.prev_price, r.prev_partner)})${r.reopen_note ? `. ${r.reopen_note}` : ''}`],
     accepted: [r.seller_id, `Ko‘rib chiqilmoqda: №${r.id}`, `${r.model} — ${r.manager_name} so‘rovni qabul qildi`],
     confirmed: [r.seller_id, `Sotib olinmoqda: №${r.id}`, `${r.model} — ${r.manager_name} tasdiqladi, mahsulot sotib olish jarayonida`],
-    purchased: [r.seller_id, `Sotib olindi: №${r.id}`, `${r.model} — ${r.manager_name} sotib oldi`],
+    purchased: [r.seller_id, `📦 Mahsulot keldi: №${r.id}`, `${r.model} — mijozga bering yoki brak bo‘lsa belgilang`],
+    delivered: [r.manager_id, `✅ Mijozga berildi: №${r.id}`, `${r.model} — ${r.seller_name} mijozga berdi. Jarayon yakunlandi`],
+    defect: [r.manager_id, `⚠️ Brak: №${r.id}`, `${r.model} — ${r.seller_name}: ${r.defect_note || ''}`],
+    replaced: [r.seller_id, `🔁 Almashtirilmoqda: №${r.id}`, `${r.model} — ${r.manager_name} brak mahsulotni almashtiradi (yana sotib olishda)`],
+    defect_closed: [r.seller_id, `Brak yopildi: №${r.id}`, `${r.model} — ${r.manager_name} brakni yopdi (qaytarildi)`],
   }[action];
   const sync = await telegramGroupSync(c, r, action); // menejer kanalidagi post va izohlar
   if (!n) return;
@@ -318,7 +326,9 @@ async function stats(db, period) {
              AVG(${MIN('created_at', 'priced_at')}) AS avg_answer_min,
              AVG(${MIN('decided_at', 'purchased_at')}) AS avg_deliver_min,
              AVG(${MIN('created_at', 'accepted_at')}) AS avg_accept_min,
-             COALESCE(SUM(reopen_count > 0), 0) AS reopened
+             COALESCE(SUM(reopen_count > 0), 0) AS reopened,
+             COALESCE(SUM(status = 'done' AND delivered_at IS NOT NULL), 0) AS delivered,
+             COALESCE(SUM(defect_count > 0), 0) AS defect
       FROM requests WHERE created_at >= ?`).bind(from),
     db.prepare(`
       SELECT u.id, u.name, u.active,
@@ -544,7 +554,12 @@ async function api(c, method, path, body, user, query) {
   if (mm && mm[2] === 'photo' && method === 'GET') return getPhoto(db, user, mm[1]);
   if (mm && mm[2] === 'photo' && method === 'POST') return putPhoto(db, user, mm[1], body);
 
-  const m = path.match(/^\/api\/requests\/(\d+)\/(price|buy|reject|purchased|reopen|accept|decline|confirm|branch)$/);
+  // Brak rasmlari (3 tagacha)
+  const dm = path.match(/^\/api\/requests\/(\d+)\/defect-photos$/);
+  if (dm && method === 'GET') return listDefectPhotos(db, user, dm[1]);
+  if (dm && method === 'POST') return addDefectPhoto(db, user, dm[1], body);
+
+  const m = path.match(/^\/api\/requests\/(\d+)\/(price|buy|reject|purchased|reopen|accept|decline|confirm|branch|delivered|defect|replace|defect_close)$/);
   if (method === 'POST' && m) return requestAction(c, user, m[1], m[2], body);
   throw new HttpError(404, 'Topilmadi');
 }
@@ -589,6 +604,23 @@ async function putPhoto(db, user, id, body) {
   if (!/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(data) || data.length > 7e5) throw new HttpError(400, 'Rasm noto‘g‘ri yoki juda katta');
   await run(db, 'INSERT OR REPLACE INTO request_photos (request_id, data) VALUES (?, ?)', req.id, data);
   return { ok: true };
+}
+
+// Brak rasmlari: sotuvchi brakni belgilagach 3 tagacha rasm qo'shadi; so'rov egalari va admin ko'radi
+async function listDefectPhotos(db, user, id) {
+  await chatRequest(db, user, id);
+  return (await all(db, 'SELECT id, data FROM defect_photos WHERE request_id = ? ORDER BY id', Number(id)));
+}
+async function addDefectPhoto(db, user, id, body) {
+  const req = await chatRequest(db, user, id);
+  if (user.role !== 'admin' && req.seller_id !== user.id) throw new HttpError(403, 'Brak rasmini so‘rov yuborgan xodim qo‘shadi');
+  if (!req.defect_at) throw new HttpError(409, 'Avval brakni belgilang');
+  const data = typeof body.data === 'string' ? body.data : '';
+  if (!/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(data) || data.length > 7e5) throw new HttpError(400, 'Rasm noto‘g‘ri yoki juda katta');
+  const { n } = await one(db, 'SELECT COUNT(*) AS n FROM defect_photos WHERE request_id = ?', req.id);
+  if (n >= 3) throw new HttpError(400, 'Ko‘pi bilan 3 ta rasm');
+  await run(db, 'INSERT INTO defect_photos (request_id, data) VALUES (?, ?)', req.id, data);
+  return { ok: true, count: n + 1 };
 }
 
 // ---------- Umumiy amallar (sayt va Telegram bot bir xil qoidalar bilan ishlatadi) ----------
@@ -667,8 +699,31 @@ export async function requestAction(c, user, id, action, body = {}) {
     case 'confirm': // menejer sotuvchining «Sotib olish» so'rovini tasdiqladi — sotib olish jarayonida
       if (req.buy_confirmed_at) throw new HttpError(409, 'Allaqachon tasdiqlangan');
       return transition(c, req, user, { from: 'buy', to: 'buy', role: 'cm', action: 'confirmed', stamp: 'buy_confirmed_at' });
-    case 'purchased':
+    case 'purchased': // menejer: mahsulot do'konga keldi → «Mahsulot keldi» ustuni
       return transition(c, req, user, { from: 'buy', to: 'done', role: 'cm', action: 'purchased', stamp: 'purchased_at' });
+    case 'delivered': // sotuvchi: mijozga berildi — jarayon yakunlandi
+      if (req.delivered_at) throw new HttpError(409, 'Allaqachon mijozga berilgan');
+      if (req.defect_at) throw new HttpError(409, 'Bu mahsulot brak deb belgilangan');
+      return transition(c, req, user, { from: 'done', to: 'done', role: 'seller', action: 'delivered', stamp: 'delivered_at' });
+    case 'defect': { // sotuvchi: brak — izoh majburiy (rasmlar alohida yuklanadi)
+      const note = text(body.note, 1000);
+      if (!note) throw new HttpError(400, 'Brakni izohlab yozing');
+      if (req.delivered_at) throw new HttpError(409, 'Mahsulot allaqachon mijozga berilgan');
+      if (req.defect_at) throw new HttpError(409, 'Brak allaqachon belgilangan');
+      return transition(c, req, user, { from: 'done', to: 'done', role: 'seller', action: 'defect', stamp: 'defect_at',
+        fields: { defect_note: note, defect_count: (req.defect_count || 0) + 1, defect_closed_at: null } });
+    }
+    case 'replace': // menejer: brak mahsulotni almashtirish — karta yana «Sotib olishda»
+      if (!req.defect_at || req.defect_closed_at) throw new HttpError(409, 'Almashtirish faqat ochiq brak uchun');
+    {
+      const res = await transition(c, req, user, { from: 'done', to: 'buy', role: 'cm', action: 'replaced',
+        fields: { defect_at: null, purchased_at: null } });
+      await run(c.db, 'DELETE FROM defect_photos WHERE request_id = ?', req.id); // yangi brak bo'lsa — yangi rasmlar
+      return { ...res, defect_photos: 0 };
+    }
+    case 'defect_close': // menejer: brakni yopish (qaytarildi)
+      if (!req.defect_at || req.defect_closed_at) throw new HttpError(409, 'Ochiq brak yo‘q');
+      return transition(c, req, user, { from: 'done', to: 'done', role: 'cm', action: 'defect_closed', stamp: 'defect_closed_at' });
   }
   throw new HttpError(404, 'Topilmadi');
 }
@@ -761,7 +816,7 @@ export default {
     try {
       let body = {};
       if (request.method === 'POST') {
-        const limit = /^\/api\/requests\/\d+\/photo$/.test(url.pathname) ? 8e5 : 1e5; // rasm — kattaroq
+        const limit = /^\/api\/requests\/\d+\/(photo|defect-photos)$/.test(url.pathname) ? 8e5 : 1e5; // rasm — kattaroq
         if (Number(request.headers.get('content-length') || 0) > limit) throw new HttpError(413, 'Juda katta');
         const raw = await request.text();
         if (raw.length > limit) throw new HttpError(413, 'Juda katta');

@@ -4,7 +4,7 @@
 
 import { call, esc, money, toast, session, setUnauthorizedHandler, STATUS, ROLE_TEXT, roleText, app, loadBotState } from './lib.js';
 import { renderAdmin, stopAdmin } from './admin.js';
-import { renderBoard, boardBusy, openChat, openPhoto } from './board.js';
+import { renderBoard, boardBusy, openChat, openPhoto, cardAction } from './board.js';
 import {
   initServiceWorker, permissionState, enableNotifications, syncPush, showSystemNotification,
   currentEndpoint, canInstall, install, onNotifyChange,
@@ -21,7 +21,8 @@ const TABS = {
   seller: [
     { id: 'answer', title: 'Javob keldi', statuses: ['priced'], alert: true },
     { id: 'waiting', title: 'Kutilmoqda', statuses: ['new', 'buy'] },
-    { id: 'archive', title: 'Arxiv', statuses: ['done', 'rejected', 'branch'] },
+    { id: 'arrived', title: 'Mahsulot keldi', statuses: ['done'], alert: true },
+    { id: 'archive', title: 'Arxiv', statuses: ['rejected', 'branch'] },
   ],
   cm: [
     { id: 'toPrice', title: 'Narx berish kerak', statuses: ['new'], alert: true },
@@ -298,6 +299,7 @@ function renderList() {
   el.querySelectorAll('.tab').forEach((b) => b.addEventListener('click', () => { state.tab = b.dataset.tab; renderList(); }));
   el.querySelectorAll('[data-act]').forEach((b) => b.addEventListener('click', () => act(b.dataset.act, Number(b.dataset.id), b)));
   el.querySelectorAll('[data-chat]').forEach((b) => b.addEventListener('click', () => openChat(state.requests.find((r) => r.id === Number(b.dataset.chat)))));
+  el.querySelectorAll('[data-ka]').forEach((b) => b.addEventListener('click', () => cardAction(state.requests.find((r) => r.id === Number(b.dataset.id)), b.dataset.ka, () => { state.lastJson = ''; return refresh(); })));
   el.querySelectorAll('[data-photo]').forEach((b) => b.addEventListener('click', () => openPhoto(state.requests.find((r) => r.id === Number(b.dataset.photo)))));
   el.querySelectorAll('.reply input, .reply textarea').forEach((inp) =>
     inp.addEventListener('input', () => {
@@ -345,7 +347,18 @@ function renderCard(r) {
   if (isCm && r.status === 'buy') {
     actions = `
       <div class="branch-big">Buyurtma qilinadigan filial: ${esc(r.branch)}</div>
-      <div class="actions"><button class="btn green" data-act="purchased" data-id="${r.id}">Sotib olindi</button></div>`;
+      <div class="actions"><button class="btn green" data-ka="purchased" data-id="${r.id}">📦 Mahsulot keldi</button></div>`;
+  }
+  // «Mahsulot keldi»: sotuvchi — mijozga berdi yoki brak; menejer — brakni almashtirish yoki yopish
+  if (!isCm && r.status === 'done' && !r.delivered && !r.defect) {
+    actions = `<div class="actions"><button class="btn green" data-ka="delivered" data-id="${r.id}">✅ Mijozga berildi</button><button class="btn red" data-ka="defect" data-id="${r.id}">⚠️ Brak</button></div>`;
+  }
+  if (isCm && r.status === 'done' && r.defect && !r.defect_closed) {
+    actions = `<div class="actions"><button class="btn" data-ka="replace" data-id="${r.id}">🔁 Almashtirish</button><button class="btn light" data-ka="defect_close" data-id="${r.id}">Yopish (qaytarildi)</button></div>`;
+  }
+  if (r.status === 'done' && (r.delivered || r.defect)) {
+    actions = (r.delivered ? '<div class="note">✅ Mijozga berildi — jarayon yakunlandi</div>'
+      : `<div class="note">⚠️ Brak${r.defect_closed ? ' — yopildi' : ''}: ${esc(r.defect_note || '')}</div>`) + actions;
   }
 
   return `

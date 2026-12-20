@@ -12,6 +12,8 @@ export const COLUMNS = [
   // Sotuvchi «Sotib olish»ni bosgan, lekin menejer hali «Sotib olishda»ga o'tkazmagan karta — shu ustunda qoladi
   { id: 'priced', title: 'Narx berildi', hint: 'sotuvchi javobi kutilmoqda', color: '#1d4ed8', test: (r) => r.status === 'priced' || (r.status === 'buy' && !confirmed(r)) },
   { id: 'buy', title: 'Sotib olishda', hint: 'menejer tasdiqlagan, xarid', color: '#e5673b', test: (r) => r.status === 'buy' && confirmed(r) },
+  // Mahsulot do'konga keldi: sotuvchi mijozga beradi (yashil — yakunlandi) yoki brak topadi (qizil)
+  { id: 'arrived', title: 'Mahsulot keldi', hint: 'sotuvchi mijozga beradi yoki brakni belgilaydi', color: '#0f9d58', test: (r) => r.status === 'done' },
   { id: 'rejected', title: 'Rad etilgan', hint: 'rad etilgan', color: 'var(--red)', test: (r) => r.status === 'rejected' },
   { id: 'branch', title: 'Boshqa filialda bor', hint: 'sotuvchi menejerdan so‘rab oladi', color: '#7c3aed', test: (r) => r.status === 'branch' },
 ];
@@ -37,6 +39,14 @@ const MOVES = {
   'priced>rejected': [['reject', 'seller']],
   'new>branch': [['branch', 'cm']],
   'accepted>branch': [['branch', 'cm']],
+  'buy>arrived': [['purchased', 'cm']],
+};
+// «Mahsulot keldi»: mijozga berilganiga 7 kundan oshgan yashil kartalar yashiriladi (sana filtri bilan baribir topiladi)
+const DONE_KEEP_DAYS = 7;
+const oldDelivered = (r) => {
+  if (r.status !== 'done' || !r.delivered) return false;
+  const day = r.delivered_day || (r.delivered_at || '').slice(0, 10);
+  return !!day && (Date.now() - Date.parse(day + 'T00:00:00+05:00')) / 86400e3 > DONE_KEEP_DAYS;
 };
 const sellerChose = (r) => r.status === 'buy'; // sotuvchi «Sotib olish»ni bosgan (tasdiq kutilmoqda)
 function movesFor(role, r, to) {
@@ -69,7 +79,7 @@ export function renderBoard(el, list, opts) {
   const branch = opts.ui.branch || ''; // tanlangan filial (F1, F3…)
   const branches = [...new Set(list.map((r) => r.branch).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'uz', { numeric: true }));
   const showBranch = opts.role !== 'seller'; // sotuvchi faqat o'z filialini ko'radi — unga kerak emas
-  const shown = list.filter((r) => (!date || dayOf(r) === date) && (!branch || r.branch === branch));
+  const shown = list.filter((r) => (!date || dayOf(r) === date) && (!branch || r.branch === branch) && (date || !oldDelivered(r)));
   const chip = (icon, label, clear) => `<span class="kdate-chip">${icon}<span>${label}</span><button type="button" ${clear} title="Filtrni olib tashlash">✕</button></span>`;
   el.innerHTML = `
   <div class="kbar">
@@ -105,6 +115,7 @@ export function renderBoard(el, list, opts) {
 function cardTime(r, col) {
   if (!B.showTimes) {
     return {
+      arrived: r.delivered ? '✅ mijozga berildi — yakunlandi' : r.defect ? (r.defect_closed ? '⚠️ brak — yopildi (qaytarildi)' : '⚠️ brak aniqlandi') : '📦 mahsulot keldi — mijozga bering',
       new: '<span class="wait">⏳ qabul kutilmoqda</span>', accepted: '✋ menejer ko‘rib chiqyapti', priced: '💵 narx berildi',
       buy: confirmed(r) ? '✅ tasdiqlandi, xarid' : '🛒 tasdiq kutilmoqda', rejected: '🚫 rad etildi', branch: '📍 boshqa filialda bor',
     }[col];
@@ -114,6 +125,7 @@ function cardTime(r, col) {
   if (col === 'accepted') return `✋ ${since(r.created_at)} oldin kelgan`;
   if (col === 'priced') return `💵 javob vaqti: ${duration(r.answer_min)}`;
   if (col === 'buy') return confirmed(r) ? '✅ tasdiqlandi, xarid' : '🛒 tasdiq kutilmoqda';
+  if (col === 'arrived') return r.delivered_at ? `✅ mijozga berildi ${dateTime(r.delivered_at)}` : r.defect_at ? `⚠️ brak ${dateTime(r.defect_at)}${r.defect_closed_at ? ' · yopildi' : ''}` : `📦 keldi ${dateTime(r.purchased_at)}`;
   return `${col === 'branch' ? '📍' : '🚫'} ${dateTime(r.decided_at)}`;
 }
 
@@ -123,10 +135,15 @@ function card(r, col) {
   const targets = targetsFor(B.role, r);
   const canConfirm = sellerChose(r) && !confirmed(r) && ['cm', 'admin'].includes(B.role);
   const canBuy = r.status === 'priced' && B.role === 'seller';
+  // «Mahsulot keldi»: sotuvchi — mijozga berdi yoki brak; menejer — brakni almashtirish yoki yopish (admin — ikkalasi ham)
+  const isDelivered = !!(r.delivered || r.delivered_at), isDefect = !!(r.defect || r.defect_at), defClosed = !!(r.defect_closed || r.defect_closed_at);
+  const arrivedOpen = r.status === 'done' && !isDelivered && !isDefect;
+  const canDeliver = arrivedOpen && ['seller', 'admin'].includes(B.role);
+  const canFix = r.status === 'done' && isDefect && !defClosed && ['cm', 'admin'].includes(B.role);
   const eta = col === 'buy' ? etaFor(r) : null;
   const who = B.role === 'seller' ? `Menejer: ${esc(r.manager_name)}` : `${esc(r.seller_name)} · ${esc(r.branch)}`;
   return `
-    <div class="kcard ${open ? 'open' : ''} ${targets.length ? 'movable' : ''}" data-card="${r.id}" ${targets.length ? 'draggable="true"' : ''}>
+    <div class="kcard ${open ? 'open' : ''} ${targets.length ? 'movable' : ''} ${r.status === 'done' && isDelivered ? 'kdone' : ''} ${r.status === 'done' && isDefect ? 'kdefect' : ''}" data-card="${r.id}" ${targets.length ? 'draggable="true"' : ''}>
       <div class="kc-title">№${r.id} · ${esc(r.model)}</div>
       ${r.created_at ? `<div class="kc-date">${dateTime(r.created_at)}</div>` : ''}
       <div class="kc-state">${cardTime(r, col)}</div>
@@ -136,6 +153,11 @@ function card(r, col) {
       ${r.status === 'rejected' ? `<div class="kc-reason">Sabab: ${r.reject_reason ? esc(r.reject_reason) : (app.botOff ? '<i>yozilmagan</i>' : '<i>menejer Telegram izohida yozmoqda…</i>')}</div>` : ''}
       ${r.status === 'branch' && r.other_branch ? `<div class="kc-branch">📍 Filial: <b>${esc(r.other_branch)}</b>${B.role === 'seller' ? ' — menejerdan so‘rab oling' : ''}</div>` : ''}
       ${sellerChose(r) && !confirmed(r) ? `<div class="kc-chose">🛒 Sotuvchi «Sotib olish»ni bosdi${B.role === 'seller' ? ' — menejer tasdig‘i kutilmoqda' : ' — «Sotib olishda»ga o‘tkazing'}</div>` : ''}
+      ${r.status === 'done' && isDefect && r.defect_note ? `<div class="kc-defect">⚠️ Brak: ${esc(r.defect_note)}${r.defect_photos ? ` <button class="kc-link" type="button" data-defphotos="${r.id}">📷 ${r.defect_photos} ta rasm</button>` : ''}</div>` : ''}
+      ${canDeliver || canFix ? `<div class="kc-acts">
+        ${canDeliver ? `<button class="btn small green" type="button" data-arrived="delivered:${r.id}">✅ Mijozga berildi</button><button class="btn small red" type="button" data-arrived="defect:${r.id}">⚠️ Brak</button>` : ''}
+        ${canFix ? `<button class="btn small" type="button" data-arrived="replace:${r.id}">🔁 Almashtirish</button><button class="btn small light" type="button" data-arrived="defect_close:${r.id}">Yopish (qaytarildi)</button>` : ''}
+      </div>` : ''}
       ${canConfirm || canBuy || targets.length ? `<div class="kc-acts">
         ${canConfirm ? `<button class="btn small green" type="button" data-confirm="${r.id}">✅ Sotib olishga o‘tkazish</button>` : ''}
         ${canBuy ? `<button class="btn small green" type="button" data-buy="${r.id}">✅ Sotib olish</button>` : ''}
@@ -183,6 +205,8 @@ function bind() {
   el.querySelectorAll('[data-confirm]').forEach((b) => b.addEventListener('click', () => confirmBuy(byId(b.dataset.confirm))));
   el.querySelectorAll('[data-buy]').forEach((b) => b.addEventListener('click', () => ask(byId(b.dataset.buy), 'buy')));
   el.querySelectorAll('[data-move]').forEach((b) => b.addEventListener('click', () => pickTarget(byId(b.dataset.move))));
+  el.querySelectorAll('[data-arrived]').forEach((b) => b.addEventListener('click', () => { const [a, id] = b.dataset.arrived.split(':'); cardAction(byId(id), a); }));
+  el.querySelectorAll('[data-defphotos]').forEach((b) => b.addEventListener('click', () => openDefectPhotos(byId(b.dataset.defphotos))));
   el.querySelectorAll('[data-photo]').forEach((b) => b.addEventListener('click', () => openPhoto(byId(b.dataset.photo))));
   el.querySelectorAll('[data-chat]').forEach((b) => b.addEventListener('click', () => (B.onChat ? B.onChat(Number(b.dataset.chat)) : openChat(byId(b.dataset.chat)))));
 
@@ -217,6 +241,53 @@ function bind() {
       if (dragged && col.classList.contains('drop-ok')) startMove(dragged, col.dataset.col);
     });
   });
+}
+
+// Tashqaridan (mobil ilovaning so'rov sahifasi, Ro'yxat ko'rinishi) shu oynalarni ochish
+export function cardAction(r, action, reload) {
+  if (reload && (!B || !B.reload)) B = { ...(B || {}), reload };
+  else if (reload) B.reload = reload;
+  return ask(r, action);
+}
+
+// Rasmni kichraytirish (eng uzun tomoni 1000px, JPEG) — telefon rasmlari juda katta bo'ladi
+export function shrinkImage(file) {
+  return new Promise((resolve, reject) => {
+    const url = URL.createObjectURL(file);
+    const img = new Image();
+    img.onload = () => {
+      const k = Math.min(1, 1000 / Math.max(img.width, img.height));
+      const cv = document.createElement('canvas'); cv.width = Math.round(img.width * k); cv.height = Math.round(img.height * k);
+      cv.getContext('2d').drawImage(img, 0, 0, cv.width, cv.height);
+      let q = 0.75, d = cv.toDataURL('image/jpeg', q);
+      while (d.length > 650000 && q > 0.3) { q -= 0.15; d = cv.toDataURL('image/jpeg', q); }
+      URL.revokeObjectURL(url); resolve(d);
+    };
+    img.onerror = () => { URL.revokeObjectURL(url); reject(new Error('Rasmni o‘qib bo‘lmadi')); };
+    img.src = url;
+  });
+}
+
+// Brak rasmlari (3 tagacha) — katta oynada
+export function openDefectPhotos(r) {
+  busy = true;
+  const dlg = document.createElement('dialog');
+  dlg.className = 'kmodal kphoto';
+  dlg.innerHTML = `<form><h3>⚠️ Brak · №${r.id} · ${esc(r.model)}</h3><div class="kmodal-sub">${esc(r.defect_note || '')}</div>
+    <div class="kphoto-box kphoto-list"><div class="hint">Yuklanmoqda…</div></div>
+    <div class="actions"><button class="btn light" type="button" data-cancel>Yopish</button></div></form>`;
+  document.body.appendChild(dlg);
+  const close = () => { dlg.close(); dlg.remove(); busy = false; };
+  dlg.querySelector('[data-cancel]').addEventListener('click', close);
+  dlg.addEventListener('cancel', (e) => { e.preventDefault(); close(); });
+  dlg.addEventListener('click', (e) => { if (e.target === dlg) close(); });
+  dlg.showModal();
+  call('GET', `/api/requests/${r.id}/defect-photos`).then((list) => {
+    const box = dlg.querySelector('.kphoto-list');
+    const ok = list.filter((x) => /^data:image\//.test(x.data || ''));
+    if (!ok.length) { box.innerHTML = '<div class="hint">Rasm yuborilmagan</div>'; return; }
+    box.replaceChildren(...ok.map((x) => { const img = document.createElement('img'); img.src = x.data; img.alt = 'Brak rasmi'; return img; }));
+  }).catch((err) => { dlg.querySelector('.kphoto-list').innerHTML = `<div class="hint">${esc(err.message)}</div>`; });
 }
 
 // ---------- Rasm: sotuvchi mobil ilovadan yuborgan rasm (katta oynada) ----------
@@ -427,6 +498,48 @@ function ask(r, action) {
       await doAction(r, 'reject', { reason });
       return `№${r.id} yopildi`;
     });
+  }
+  if (action === 'purchased') {
+    const m = modal('📦 Mahsulot keldi', `${head(r)}
+      <p>Mahsulot do‘konga yetib keldimi? Karta «Mahsulot keldi» ustuniga o‘tadi, sotuvchiga xabar boradi — u mijozga beradi yoki brakni belgilaydi.</p>`, { submit: 'Ha, keldi' });
+    return onSubmit(m, async () => { await doAction(r, 'purchased'); return `№${r.id}: mahsulot keldi, sotuvchiga xabar ketdi`; });
+  }
+  if (action === 'delivered') {
+    const m = modal('✅ Mijozga berildi', `${head(r)}
+      <p>Mahsulot mijozga berildimi (sotildi)? Jarayon yakunlanadi, karta yashil rangga kiradi, menejerga xabar boradi.</p>`, { submit: 'Ha, berildi' });
+    return onSubmit(m, async () => { await doAction(r, 'delivered'); return `№${r.id}: jarayon yakunlandi`; });
+  }
+  if (action === 'defect') {
+    const m = modal('⚠️ Brak', `${head(r)}
+      <label>Brakni izohlang *</label>
+      <textarea name="note" required maxlength="1000" placeholder="Masalan: ekrani singan, rangi boshqa, qutisi ochilgan"></textarea>
+      <label>Rasm (3 tagacha)</label>
+      <input type="file" name="files" accept="image/*" multiple>
+      <div class="hint" data-files>Rasm ixtiyoriy, lekin menejerga tushunarli bo‘lishi uchun yuborgan ma’qul.</div>`, { submit: 'Brakni yuborish', danger: true });
+    const inp = m.form.files;
+    inp.addEventListener('change', () => {
+      const n = inp.files.length;
+      m.form.querySelector('[data-files]').textContent = n > 3 ? 'Ko‘pi bilan 3 ta rasm — birinchi 3 tasi yuboriladi' : n ? `${n} ta rasm tanlandi` : '';
+    });
+    return onSubmit(m, async (fd) => {
+      const note = String(fd.get('note') || '').trim();
+      if (!note) { m.error('Brakni izohlab yozing'); return false; }
+      await doAction(r, 'defect', { note });
+      const files = [...inp.files].slice(0, 3);
+      let failed = 0;
+      for (const f of files) { try { await call('POST', `/api/requests/${r.id}/defect-photos`, { data: await shrinkImage(f) }); } catch { failed++; } }
+      return `№${r.id}: brak menejerga yuborildi${files.length ? ` (${files.length - failed} ta rasm)` : ''}${failed ? ` — ${failed} ta rasm yuklanmadi` : ''}`;
+    });
+  }
+  if (action === 'replace') {
+    const m = modal('🔁 Almashtirish', `${head(r)}
+      <p>Brak mahsulot almashtiriladi: karta yana «Sotib olishda» ustuniga qaytadi, sotuvchiga xabar boradi. Yangi mahsulot kelganda yana «Mahsulot keldi»ga o‘tkazasiz.</p>`, { submit: 'Almashtirish' });
+    return onSubmit(m, async () => { await doAction(r, 'replace'); return `№${r.id}: almashtirishga — «Sotib olishda»`; });
+  }
+  if (action === 'defect_close') {
+    const m = modal('Brakni yopish', `${head(r)}
+      <p>Brak mahsulot qaytarildi va so‘rov yopiladimi? Karta «Mahsulot keldi» ustunida «brak — yopildi» bo‘lib qoladi.</p>`, { submit: 'Yopish', danger: true });
+    return onSubmit(m, async () => { await doAction(r, 'defect_close'); return `№${r.id}: brak yopildi`; });
   }
   if (action === 'buy') {
     const m = modal('✅ Sotib olish', `${head(r)}

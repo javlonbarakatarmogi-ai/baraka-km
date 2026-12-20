@@ -4,7 +4,7 @@
 
 import { call, esc, money, toast, session, setUnauthorizedHandler, roleText } from '../lib.js';
 import { etaFor } from '../eta.js';
-import { renderBoard, boardBusy } from '../board.js';
+import { renderBoard, boardBusy, cardAction, openDefectPhotos } from '../board.js';
 import { initServiceWorker, permissionState, enableNotifications, syncPush, currentEndpoint, canInstall, install, onNotifyChange, pushError } from '../notify.js';
 
 const $app = document.getElementById('app');
@@ -19,7 +19,7 @@ function st(r) {
   if (r.status === 'new') return r.accepted ? ['acc', 'Qabul qilindi'] : ['new', isCm() ? 'Yangi' : 'Narx kutilmoqda'];
   if (r.status === 'priced') return ['priced', isCm() ? 'Narx berildi' : 'Narx keldi'];
   if (r.status === 'buy') return r.confirmed ? ['buy', 'Sotib olishda'] : ['wait', isCm() ? 'Tasdiqlang' : 'Tasdiq kutilmoqda'];
-  if (r.status === 'done') return ['done', 'Sotib olindi'];
+  if (r.status === 'done') return r.delivered ? ['done', 'Mijozga berildi'] : r.defect ? ['rejected', r.defect_closed ? 'Brak — yopildi' : 'Brak'] : ['buy', 'Mahsulot keldi'];
   if (r.status === 'rejected') return ['rejected', 'Rad etildi'];
   return ['branch', 'Boshqa filialda'];
 }
@@ -221,16 +221,22 @@ function vDetail() {
   if (r.status === 'rejected') info = `<div class="note" style="background:var(--r50);color:var(--red)">🚫 Rad etildi${r.reject_reason ? `: ${esc(r.reject_reason)}` : ''}</div>`;
   if (r.status === 'buy' && !r.confirmed) info += `<div class="note" style="background:var(--b50);color:var(--blue)">🛒 Sotuvchi «Sotib olish»ni bosdi${cm ? ' — tasdiqlang' : ' — menejer tasdig‘i kutilmoqda'}</div>`;
   if (r.status === 'buy' && r.confirmed) info += `<div class="note" style="background:var(--o50);color:var(--orange)">🛒 Sotib olish jarayonida · filial: ${esc(r.branch)}</div>`;
+  // «Mahsulot keldi»: mijozga berildi / brak
+  if (r.status === 'done' && r.delivered) info += '<div class="note" style="background:var(--gr50);color:var(--green)">✅ Mijozga berildi — jarayon yakunlandi</div>';
+  if (r.status === 'done' && r.defect) info += `<div class="note" style="background:var(--r50);color:var(--red)">⚠️ Brak${r.defect_closed ? ' — yopildi (qaytarildi)' : ''}: ${esc(r.defect_note || '')}${r.defect_photos ? `<small><button type="button" class="linkbtn" data-defphotos>📷 ${r.defect_photos} ta rasmni ko‘rish</button></small>` : ''}</div>`;
+  if (r.status === 'done' && !r.delivered && !r.defect) info += `<div class="note" style="background:var(--gr50);color:var(--green)">📦 Mahsulot do‘konga keldi${cm ? ' — sotuvchi mijozga beradi' : ' — mijozga bering yoki brak bo‘lsa belgilang'}</div>`;
   if (r.reopen_count && r.status === 'new') info += `<div class="note" style="background:var(--g50);color:#6f5200">🔁 Sotuvchi narxdan qoniqmadi${r.prev_price ? ` (oldingi: ${money(r.prev_price)})` : ''}${r.reopen_note ? `<small>${esc(r.reopen_note)}</small>` : ''}</div>`;
   if (!cm) {
     if (r.status === 'priced') btns = `<button class="btn grn" data-a="buy">✅ Mijoz sotib olishga rozi</button>
       <button class="btn red" data-a="reject">🚫 Mijoz rad etdi</button>`;
     if (r.status === 'new') btns = `<button class="btn red" data-a="reject">🚫 Mijoz rad etdi</button>`;
+    if (r.status === 'done' && !r.delivered && !r.defect) btns = `<button class="btn grn" data-ka="delivered">✅ Mijozga berildi</button><button class="btn red" data-ka="defect">⚠️ Brak</button>`;
   } else {
     if (r.status === 'new' && !r.accepted) btns = `<button class="btn gold" data-a="accept">✋ Qabul qildim</button><div class="two"><button class="btn vio" data-a="branch">📍 Boshqa filialda</button><button class="btn red" data-a="decline">🚫 Rad etish</button></div>`;
     if (r.status === 'new' && r.accepted) btns = `<button class="btn pri" data-a="price">💰 Narx berish</button><div class="two"><button class="btn vio" data-a="branch">📍 Boshqa filialda</button><button class="btn red" data-a="decline">🚫 Rad etish</button></div>`;
     if (r.status === 'buy' && !r.confirmed) btns = `<button class="btn grn" data-a="confirm">✅ Sotib olishga o‘tkazish</button>`;
-    if (r.status === 'buy' && r.confirmed) btns = `<button class="btn grn" data-a="purchased">📦 Sotib olindi</button>`;
+    if (r.status === 'buy' && r.confirmed) btns = `<button class="btn grn" data-ka="purchased">📦 Mahsulot keldi</button>`;
+    if (r.status === 'done' && r.defect && !r.defect_closed) btns = `<button class="btn pri" data-ka="replace">🔁 Almashtirish</button><button class="btn gh" data-ka="defect_close">Yopish (qaytarildi)</button>`;
   }
   const photo = S.photos[r.id];
   const n = S.msgs[r.id]?.length;
@@ -499,6 +505,8 @@ document.addEventListener('click', async (e) => {
     if (d.sug === 'yes') { if (await act('branch', { branch: txt }, 'Kartochka «Boshqa filialda bor» ga o‘tdi')) return go('detail'); }
     return paintChat();
   }
+  if (d.ka) return cardAction(find(S.id), d.ka, () => refresh(true)); // Doska bilan bir xil oynalar
+  if ('defphotos' in d) return openDefectPhotos(find(S.id));
   if ('sendNew' in d) return sendNew();
   if ('enable' in d) { const p = await enableNotifications(); toast(p === 'granted' ? 'Bildirishnomalar yoqildi' : 'Ruxsat berilmadi — telefon sozlamalarida ruxsat bering', p !== 'granted'); return render(); }
   if ('install' in d) { await install(); return render(); }

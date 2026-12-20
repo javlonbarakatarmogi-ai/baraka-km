@@ -146,3 +146,4 @@ button.alert.pushb { display: block; width: 100%; text-align: left; font: inheri
 .cd i { position: absolute; left: 0; right: 0; bottom: 3px; font-style: normal; font-size: 10px; font-weight: 700; color: var(--orange); }
 .cd.sel { background: var(--navy); color: #fff; }
 .cd.sel i { color: var(--gold); }
+.linkbtn { border: 0; background: none; color: inherit; font: inherit; font-weight: 700; text-decoration: underline; padding: 4px 0 0; cursor: pointer; }

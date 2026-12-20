@@ -53,7 +53,7 @@ export const STATUS = {
   new: 'Narx kutilmoqda',
   priced: 'Narx berildi',
   buy: 'Sotib olish so‘raldi',
-  done: 'Sotib olindi',
+  done: 'Mahsulot keldi',
   rejected: 'Rad etildi',
   branch: 'Boshqa filialda bor',
 };
