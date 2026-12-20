@@ -457,6 +457,11 @@ async function api(c, method, path, body, user, query) {
   }
 
   if (method === 'GET' && path === '/api/notifications') return notifications(db, user, query);
+  // Xodim o'z bildirishnomalar ro'yxatini tozalaydi (faqat o'ziniki; zakazlarga tegmaydi)
+  if (method === 'POST' && path === '/api/notifications/clear') {
+    const r = await run(db, 'DELETE FROM notifications WHERE user_id = ?', user.id);
+    return { cleared: r.meta.changes || 0 };
+  }
   // Bitta so'rovda: ro'yxat + yangi xabarlar (bepul rejadagi so'rovlar sonini tejaydi)
   if (method === 'GET' && path === '/api/poll') {
     return { requests: await myRequests(db, user), notifications: await notifications(db, user, query) };

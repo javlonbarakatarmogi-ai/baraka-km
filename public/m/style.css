@@ -147,3 +147,16 @@ button.alert.pushb { display: block; width: 100%; text-align: left; font: inheri
 .cd.sel { background: var(--navy); color: #fff; }
 .cd.sel i { color: var(--gold); }
 .linkbtn { border: 0; background: none; color: inherit; font: inherit; font-weight: 700; text-decoration: underline; padding: 4px 0 0; cursor: pointer; }
+/* Bildirishnomalar: «Hammasini tozalash» */
+.nfhead { display: flex; align-items: center; justify-content: space-between; margin: 2px 2px 10px; }
+.nfhead span { font-size: 13px; font-weight: 700; color: var(--mut); }
+.clearall { display: inline-flex; align-items: center; gap: 6px; padding: 8px 14px; border-radius: 20px; background: #fff; color: var(--red); border: 1px solid #f1c4c4; font-size: 13px; font-weight: 700; box-shadow: 0 1px 2px rgba(199,57,58,.08); min-height: 38px; }
+.clearall:active { background: var(--r50); transform: scale(.98); }
+.nfempty { display: flex; flex-direction: column; align-items: center; gap: 4px; text-align: center; color: var(--mut); padding: 56px 16px; }
+.nfempty .bell { width: 64px; height: 64px; border-radius: 50%; background: var(--n50); display: grid; place-items: center; font-size: 28px; margin-bottom: 8px; }
+.nfempty b { color: var(--ink); font-size: 15px; }
+.nfempty span { font-size: 13px; }
+.clearask { text-align: center; padding: 4px 6px 0; }
+.clearask .ico { width: 56px; height: 56px; border-radius: 50%; background: var(--r50); display: grid; place-items: center; font-size: 26px; margin: 2px auto 10px; }
+.clearask h3 { margin: 0 0 4px; font-size: 17px; }
+.clearask .sub { font-size: 13px; color: var(--mut); }

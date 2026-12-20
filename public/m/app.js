@@ -280,9 +280,28 @@ function paintChat() {
 // ---------- Bildirishnomalar, profil ----------
 function vNotes() {
   const list = S.notesList;
+  const head = list && list.length ? `<div class="nfhead"><span>${list.length} ta xabar</span>
+    <button type="button" class="clearall" data-clearnotes><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18M8 6V4h8v2M6 6l1 14h10l1-14M10 11v6M14 11v6"/></svg>Hammasini tozalash</button></div>` : '';
   return testbar + top('Bildirishnomalar', '', false) + `<div class="body">${list == null ? '<div class="empty">Yuklanmoqda…</div>' : list.length
-    ? list.map((n) => `<button class="nf" data-open="${n.request_id || ''}"><div class="tt">${esc(n.title)}</div><div class="bb">${esc(n.body)}</div></button>`).join('')
-    : '<div class="empty">Bildirishnoma yo‘q</div>'}</div>` + nav();
+    ? head + list.map((n) => `<button class="nf" data-open="${n.request_id || ''}"><div class="tt">${esc(n.title)}</div><div class="bb">${esc(n.body)}</div></button>`).join('')
+    : '<div class="nfempty"><div class="bell">🔔</div><b>Bildirishnoma yo‘q</b><span>Yangi xabarlar shu yerda ko‘rinadi</span></div>'}</div>` + nav();
+}
+// «Hammasini tozalash» — pastdan tasdiqlash oynasi
+function confirmClearNotes() {
+  const el = document.createElement('div');
+  el.innerHTML = `<div class="shbg" data-x></div><div class="sheet" role="dialog" aria-modal="true"><div class="grip"></div>
+    <div class="clearask"><div class="ico">🗑</div><h3>Barcha bildirishnomalarni tozalaysizmi?</h3>
+    <div class="sub">Faqat xabarlar ro‘yxati tozalanadi. Zakazlar va chat o‘z joyida qoladi.</div></div>
+    <div class="stk" style="margin-top:14px"><button type="button" class="btn red" data-yes>Ha, tozalash</button><button type="button" class="btn gh" data-x>Bekor qilish</button></div></div>`;
+  el.addEventListener('click', async (e) => {
+    const b = e.target.closest('[data-yes],[data-x]'); if (!b) return;
+    e.stopPropagation();
+    if ('x' in b.dataset) return el.remove();
+    b.disabled = true;
+    try { const { cleared } = await call('POST', '/api/notifications/clear'); S.notesList = []; S.unread = 0; el.remove(); render(); toast(`${cleared} ta xabar tozalandi`); try { navigator.clearAppBadge?.(); } catch { /* */ } }
+    catch (err) { b.disabled = false; toast(err.message, true); }
+  });
+  document.body.appendChild(el);
 }
 function vMe() {
   const u = S.user;
@@ -507,6 +526,7 @@ document.addEventListener('click', async (e) => {
   }
   if (d.ka) return cardAction(find(S.id), d.ka, () => refresh(true)); // Doska bilan bir xil oynalar
   if ('defphotos' in d) return openDefectPhotos(find(S.id));
+  if ('clearnotes' in d) return confirmClearNotes();
   if ('sendNew' in d) return sendNew();
   if ('enable' in d) { const p = await enableNotifications(); toast(p === 'granted' ? 'Bildirishnomalar yoqildi' : 'Ruxsat berilmadi — telefon sozlamalarida ruxsat bering', p !== 'granted'); return render(); }
   if ('install' in d) { await install(); return render(); }
