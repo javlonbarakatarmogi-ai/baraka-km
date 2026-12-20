@@ -406,3 +406,7 @@ button.btn.kfilter.on { background: var(--navy); border-color: var(--navy); colo
 /* Telefonda saytning kompyuter versiyasi ochilgan bo'lsa — mobil ilovaga qaytish havolasi */
 .to-mobile { display: none; }
 @media (max-width: 760px) { .to-mobile { display: inline-block; color: #fff; font-size: 13px; font-weight: 700; text-decoration: none; background: rgba(255,255,255,.14); padding: 6px 10px; border-radius: 8px; } }
+/* Sotuvchi yuborgan rasm oynasi */
+.kphoto { width: min(720px, calc(100vw - 24px)); }
+.kphoto-box { margin-top: 10px; background: var(--bg); border-radius: 10px; min-height: 120px; display: grid; place-items: center; overflow: hidden; }
+.kphoto-box img { display: block; max-width: 100%; max-height: 70vh; object-fit: contain; }

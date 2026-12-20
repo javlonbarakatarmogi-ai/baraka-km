@@ -150,7 +150,7 @@ function card(r, col) {
         ${r.reopen_count ? `<div><b>Qayta so‘ralgan:</b> ${r.reopen_count} marta${r.prev_price ? ` (oldingi narx ${money(r.prev_price)})` : ''}</div>` : ''}
         ${B.showTimes ? `<div><b>Bosqichlar:</b> yuborildi ${dateTime(r.created_at)}${r.priced_at ? ` → narx ${dateTime(r.priced_at)}` : ''}${r.decided_at ? ` → qaror ${dateTime(r.decided_at)}` : ''}${r.purchased_at ? ` → sotib olindi ${dateTime(r.purchased_at)}` : ''}</div>` : ''}
       </div>
-      <div class="kc-foot"><span title="${esc(r.category)}">${esc(r.category)}</span><button class="kc-chat${r.msg_count ? ' has' : ''}" type="button" data-chat="${r.id}" title="Sotuvchi va menejer yozishmasi (mobil ilova bilan umumiy)">💬${r.msg_count ? ` ${r.msg_count}` : ''}</button><button class="kc-dots" type="button" title="Batafsil">•••</button></div>
+      <div class="kc-foot"><span title="${esc(r.category)}">${esc(r.category)}</span>${r.has_photo ? `<button class="kc-chat kc-photo" type="button" data-photo="${r.id}" title="Sotuvchi yuborgan rasm">📷</button>` : ''}<button class="kc-chat${r.msg_count ? ' has' : ''}" type="button" data-chat="${r.id}" title="Sotuvchi va menejer yozishmasi (mobil ilova bilan umumiy)">💬${r.msg_count ? ` ${r.msg_count}` : ''}</button><button class="kc-dots" type="button" title="Batafsil">•••</button></div>
     </div>`;
 }
 
@@ -183,6 +183,7 @@ function bind() {
   el.querySelectorAll('[data-confirm]').forEach((b) => b.addEventListener('click', () => confirmBuy(byId(b.dataset.confirm))));
   el.querySelectorAll('[data-buy]').forEach((b) => b.addEventListener('click', () => ask(byId(b.dataset.buy), 'buy')));
   el.querySelectorAll('[data-move]').forEach((b) => b.addEventListener('click', () => pickTarget(byId(b.dataset.move))));
+  el.querySelectorAll('[data-photo]').forEach((b) => b.addEventListener('click', () => openPhoto(byId(b.dataset.photo))));
   el.querySelectorAll('[data-chat]').forEach((b) => b.addEventListener('click', () => (B.onChat ? B.onChat(Number(b.dataset.chat)) : openChat(byId(b.dataset.chat)))));
 
   // Sichqoncha bilan surish (kompyuter). Telefonda — «Ko‘chirish» tugmasi.
@@ -216,6 +217,28 @@ function bind() {
       if (dragged && col.classList.contains('drop-ok')) startMove(dragged, col.dataset.col);
     });
   });
+}
+
+// ---------- Rasm: sotuvchi mobil ilovadan yuborgan rasm (katta oynada) ----------
+export function openPhoto(r) {
+  busy = true;
+  const dlg = document.createElement('dialog');
+  dlg.className = 'kmodal kphoto';
+  dlg.innerHTML = `<form><h3>📷 №${r.id} · ${esc(r.model)}</h3><div class="kmodal-sub">${esc(r.seller_name || '')}${r.branch ? ' · ' + esc(r.branch) : ''}</div>
+    <div class="kphoto-box"><div class="hint">Yuklanmoqda…</div></div>
+    <div class="actions"><button class="btn light" type="button" data-cancel>Yopish</button></div></form>`;
+  document.body.appendChild(dlg);
+  const close = () => { dlg.close(); dlg.remove(); busy = false; };
+  dlg.querySelector('[data-cancel]').addEventListener('click', close);
+  dlg.addEventListener('cancel', (e) => { e.preventDefault(); close(); });
+  dlg.addEventListener('click', (e) => { if (e.target === dlg) close(); }); // oyna tashqarisini bosganda yopiladi
+  dlg.showModal();
+  call('GET', `/api/requests/${r.id}/photo`).then(({ data }) => {
+    const box = dlg.querySelector('.kphoto-box');
+    if (!data || !/^data:image\//.test(data)) { box.innerHTML = '<div class="hint">Rasm topilmadi</div>'; return; }
+    const img = document.createElement('img'); img.src = data; img.alt = 'So‘rov rasmi';
+    box.replaceChildren(img);
+  }).catch((err) => { dlg.querySelector('.kphoto-box').innerHTML = `<div class="hint">${esc(err.message)}</div>`; });
 }
 
 // ---------- Chat: so'rov bo'yicha sotuvchi ↔ menejer yozishmasi (mobil ilova bilan umumiy) ----------

@@ -83,7 +83,8 @@ const REQUEST_SELECT = `
          ${MIN('r.created_at', 'r.priced_at')} AS answer_min,
          ${MIN('r.priced_at', 'r.decided_at')} AS decide_min,
          ${MIN('r.decided_at', 'r.purchased_at')} AS deliver_min,
-         (SELECT COUNT(*) FROM request_messages rm WHERE rm.request_id = r.id) AS msg_count
+         (SELECT COUNT(*) FROM request_messages rm WHERE rm.request_id = r.id) AS msg_count,
+         EXISTS(SELECT 1 FROM request_photos rp WHERE rp.request_id = r.id) AS has_photo
   FROM requests r
   JOIN categories c ON c.id = r.category_id
   JOIN users s ON s.id = r.seller_id

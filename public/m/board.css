@@ -126,3 +126,6 @@
 .listbody .mboard { flex: 1; display: flex; flex-direction: column; min-height: 0; }
 .mboard .kboard { flex: 1; align-items: stretch; padding-bottom: 16px; }
 .mboard .kcol { min-height: 100%; }
+.kphoto { width: min(720px, calc(100vw - 24px)); }
+.kphoto-box { margin-top: 10px; background: var(--bg); border-radius: 10px; min-height: 120px; display: grid; place-items: center; overflow: hidden; }
+.kphoto-box img { display: block; max-width: 100%; max-height: 70vh; object-fit: contain; }

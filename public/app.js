@@ -4,7 +4,7 @@
 
 import { call, esc, money, toast, session, setUnauthorizedHandler, STATUS, ROLE_TEXT, roleText, app, loadBotState } from './lib.js';
 import { renderAdmin, stopAdmin } from './admin.js';
-import { renderBoard, boardBusy, openChat } from './board.js';
+import { renderBoard, boardBusy, openChat, openPhoto } from './board.js';
 import {
   initServiceWorker, permissionState, enableNotifications, syncPush, showSystemNotification,
   currentEndpoint, canInstall, install, onNotifyChange,
@@ -298,6 +298,7 @@ function renderList() {
   el.querySelectorAll('.tab').forEach((b) => b.addEventListener('click', () => { state.tab = b.dataset.tab; renderList(); }));
   el.querySelectorAll('[data-act]').forEach((b) => b.addEventListener('click', () => act(b.dataset.act, Number(b.dataset.id), b)));
   el.querySelectorAll('[data-chat]').forEach((b) => b.addEventListener('click', () => openChat(state.requests.find((r) => r.id === Number(b.dataset.chat)))));
+  el.querySelectorAll('[data-photo]').forEach((b) => b.addEventListener('click', () => openPhoto(state.requests.find((r) => r.id === Number(b.dataset.photo)))));
   el.querySelectorAll('.reply input, .reply textarea').forEach((inp) =>
     inp.addEventListener('input', () => {
       const id = inp.closest('.reply').dataset.id;
@@ -358,6 +359,7 @@ function renderCard(r) {
       </div>
       <dl class="facts">${facts.map(([k, v]) => `<div><dt>${k}</dt><dd>${esc(v)}</dd></div>`).join('')}</dl>
       <button class="btn light small req-chat" type="button" data-chat="${r.id}">💬 Chat${r.msg_count ? ` (${r.msg_count})` : ''}</button>
+      ${r.has_photo ? `<button class="btn light small req-chat" type="button" data-photo="${r.id}">📷 Rasm</button>` : ''}
       ${r.details ? `<div class="note">${esc(r.details)}</div>` : ''}
       ${offer}
       ${actions}
