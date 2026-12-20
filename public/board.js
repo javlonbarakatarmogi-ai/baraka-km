@@ -533,8 +533,20 @@ function ask(r, action) {
   }
   if (action === 'replace') {
     const m = modal('🔁 Almashtirish', `${head(r)}
-      <p>Brak mahsulot almashtiriladi: karta yana «Sotib olishda» ustuniga qaytadi, sotuvchiga xabar boradi. Yangi mahsulot kelganda yana «Mahsulot keldi»ga o‘tkazasiz.</p>`, { submit: 'Almashtirish' });
-    return onSubmit(m, async () => { await doAction(r, 'replace'); return `№${r.id}: almashtirishga — «Sotib olishda»`; });
+      <p>Brak mahsulot almashtiriladi. Yangi narx va kelish muddatini yozing — karta «Narx berildi» ustuniga qaytadi, sotuvchi mijoz bilan qayta kelishadi.</p>
+      <label>Yangi narx (so‘m) *</label>
+      <input name="price" inputmode="numeric" required autocomplete="off" value="${r.price != null ? Number(r.price).toLocaleString('ru-RU').replace(/[\s,]/g, ' ') : ''}">
+      <label>⏱ Mahsulot qancha vaqtda keladi? *</label>
+      <input name="comment" required maxlength="1000" placeholder="Masalan: 3 kun, ertaga" autocomplete="off">`, { submit: 'Almashtirish' });
+    const price = m.form.price;
+    price.addEventListener('input', () => {
+      const digits = price.value.replace(/\D/g, '');
+      price.value = digits ? Number(digits).toLocaleString('ru-RU').replace(/[\s,]/g, ' ') : '';
+    });
+    return onSubmit(m, async (fd) => {
+      await doAction(r, 'replace', { price: fd.get('price'), comment: fd.get('comment') });
+      return `№${r.id}: yangi narx sotuvchiga — «Narx berildi»`;
+    });
   }
   if (action === 'defect_close') {
     const m = modal('Brakni yopish', `${head(r)}

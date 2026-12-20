@@ -138,7 +138,7 @@ async function notifyFor(c, requestId, action) {
     purchased: [r.seller_id, `📦 Mahsulot keldi: №${r.id}`, `${r.model} — mijozga bering yoki brak bo‘lsa belgilang`],
     delivered: [r.manager_id, `✅ Mijozga berildi: №${r.id}`, `${r.model} — ${r.seller_name} mijozga berdi. Jarayon yakunlandi`],
     defect: [r.manager_id, `⚠️ Brak: №${r.id}`, `${r.model} — ${r.seller_name}: ${r.defect_note || ''}`],
-    replaced: [r.seller_id, `🔁 Almashtirilmoqda: №${r.id}`, `${r.model} — ${r.manager_name} brak mahsulotni almashtiradi (yana sotib olishda)`],
+    replaced: [r.seller_id, `🔁 Brak almashtiriladi: №${r.id}`, `${r.model} — yangi narx: ${priceLine(r.price, r.partner)}${r.cm_comment ? `, keladi: ${r.cm_comment}` : ''}. Mijoz bilan kelishib, «Sotib olish»ni bosing`],
     defect_closed: [r.seller_id, `Brak yopildi: №${r.id}`, `${r.model} — ${r.manager_name} brakni yopdi (qaytarildi)`],
   }[action];
   const sync = await telegramGroupSync(c, r, action); // menejer kanalidagi post va izohlar
@@ -713,11 +713,15 @@ export async function requestAction(c, user, id, action, body = {}) {
       return transition(c, req, user, { from: 'done', to: 'done', role: 'seller', action: 'defect', stamp: 'defect_at',
         fields: { defect_note: note, defect_count: (req.defect_count || 0) + 1, defect_closed_at: null } });
     }
-    case 'replace': // menejer: brak mahsulotni almashtirish — karta yana «Sotib olishda»
+    case 'replace': { // menejer: brak mahsulotni almashtirish — yangi narx va kelish muddati, karta «Narx berildi»ga qaytadi
       if (!req.defect_at || req.defect_closed_at) throw new HttpError(409, 'Almashtirish faqat ochiq brak uchun');
-    {
-      const res = await transition(c, req, user, { from: 'done', to: 'buy', role: 'cm', action: 'replaced',
-        fields: { defect_at: null, purchased_at: null } });
+      const price = Math.round(Number(String(body.price ?? '').replace(/[^\d.]/g, '')));
+      if (!price || price <= 0) throw new HttpError(400, 'Yangi narxni kiriting');
+      const comment = text(body.comment, 1000);
+      if (!comment) throw new HttpError(400, 'Mahsulot qancha vaqtda kelishini yozing');
+      // Sotuvchi mijoz bilan qayta kelishadi: «Sotib olish»ni yana bosadi, menejer yana tasdiqlaydi
+      const res = await transition(c, req, user, { from: 'done', to: 'priced', role: 'cm', action: 'replaced', stamp: 'priced_at',
+        fields: { price, cm_comment: comment, prev_price: req.price, defect_at: null, purchased_at: null, decided_at: null, buy_confirmed_at: null } });
       await run(c.db, 'DELETE FROM defect_photos WHERE request_id = ?', req.id); // yangi brak bo'lsa — yangi rasmlar
       return { ...res, defect_photos: 0 };
     }

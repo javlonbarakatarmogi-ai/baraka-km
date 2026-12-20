@@ -610,10 +610,17 @@ console.log('«Mahsulot keldi»: mijozga berildi, brak (izoh + 3 rasm), almashti
   check('brak rasmlari: 3 tasi qabul, 4-chisi rad', ok === 3 && x.status === 400, x);
   x = await api(`/api/requests/${b1}/defect-photos`, { token: tz });
   check('menejer brak rasmlarini ko‘radi', x.status === 200 && x.data.length === 3, x);
-  x = await api(`/api/requests/${b1}/replace`, { method: 'POST', token: ts });
+  x = await api(`/api/requests/${b1}/replace`, { method: 'POST', token: ts, body: { price: '600 000', comment: '3 kun' } });
   check('sotuvchi almashtira olmaydi', x.status === 403, x);
-  x = await api(`/api/requests/${b1}/replace`, { method: 'POST', token: tz });
-  check('menejer: almashtirish → yana «Sotib olishda», rasmlar tozalandi', x.status === 200 && x.data.status === 'buy' && !x.data.defect, x);
+  x = await api(`/api/requests/${b1}/replace`, { method: 'POST', token: tz, body: { price: '600 000' } });
+  check('almashtirish: kelish muddati majburiy', x.status === 400, x);
+  x = await api(`/api/requests/${b1}/replace`, { method: 'POST', token: tz, body: { price: '600 000', comment: '3 kun' } });
+  check('menejer: almashtirish → «Narx berildi», yangi narx va muddat, tasdiq qaytadan', x.status === 200 && x.data.status === 'priced' && x.data.price === 600000
+    && x.data.cm_comment === '3 kun' && !x.data.confirmed && !x.data.defect && x.data.prev_price === 500000, x);
+  x = await api(`/api/requests/${b1}/defect-photos`, { token: tz });
+  check('almashtirishda eski brak rasmlari tozalandi', x.status === 200 && x.data.length === 0, x);
+  await api(`/api/requests/${b1}/buy`, { method: 'POST', token: ts });
+  await api(`/api/requests/${b1}/confirm`, { method: 'POST', token: tz });
   await api(`/api/requests/${b1}/purchased`, { method: 'POST', token: tz });
   await api(`/api/requests/${b1}/defect`, { method: 'POST', token: ts, body: { note: 'Yana brak' } });
   x = await api(`/api/requests/${b1}/defect_close`, { method: 'POST', token: tz });
