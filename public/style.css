@@ -418,3 +418,7 @@ button.btn.kfilter.on { background: var(--navy); border-color: var(--navy); colo
 .kc-link { border: 0; background: none; color: #1d4ed8; font: inherit; font-weight: 700; cursor: pointer; padding: 0; text-decoration: underline; }
 .kphoto-list { display: grid; gap: 8px; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); padding: 8px; }
 .kphoto-list img { width: 100%; max-height: 60vh; object-fit: contain; border-radius: 8px; background: #fff; }
+/* Karta pastki qatori: kategoriya nomi bo'sh joyni egallaydi, 📷 💬 ••• tugmalari ixcham (nom «Pa…» bo'lib qisqarmasin) */
+.kc-foot span { flex: 1 1 auto; min-width: 0; }
+.kc-foot .kc-chat { margin-left: 0; padding: 0 9px; flex: none; }
+.kc-foot .kc-dots { padding: 0 11px; flex: none; }
