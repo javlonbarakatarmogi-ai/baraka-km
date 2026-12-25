@@ -8,3 +8,6 @@ android/baraka-km-android.zip
 .wrangler/
 node_modules/
 .env*
+
+# Moliyaviy hisobotlar — kompaniya ma'lumoti, ochiq repoga yuklanmaydi
+hisobotlar/
